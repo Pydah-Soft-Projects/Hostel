@@ -88,6 +88,47 @@ const PrincipalDashboard = () => {
     localStorage.setItem('campo_sidebar_collapsed', isCollapsed ? 'true' : 'false');
   }, [isCollapsed]);
 
+  const hasPermission = (permission) => {
+    const isSuperAdmin = user?.role === 'super_admin';
+    const isPrincipal = user?.role === 'principal';
+
+    console.log('🔐 Permission check:', {
+      permission,
+      userRole: user?.role,
+      userPermissions: user?.permissions,
+      isSuperAdmin,
+      isPrincipal,
+      hasPermission: isSuperAdmin || isPrincipal || user?.permissions?.includes(permission)
+    });
+    // Principals should have access to their own sections
+    return isSuperAdmin || isPrincipal || user?.permissions?.includes(permission);
+  };
+
+  const hasPageAccess = (pageKey) => {
+    if (user?.role === 'super_admin') return true;
+    if (!user?.permissions || !Array.isArray(user.permissions) || user.permissions.length === 0) return true;
+
+    const perms = user.permissions;
+    switch (pageKey) {
+      case 'dashboard_home':
+        return perms.includes('dashboard_home') || perms.includes('principal_dashboard_home');
+      case 'attendance':
+        return perms.includes('attendance_management') || perms.includes('principal_attendance_oversight');
+      case 'students':
+        return perms.includes('student_management') || perms.includes('principal_student_oversight');
+      case 'complaints':
+        return perms.includes('maintenance_ticket_management') || perms.includes('complaints_management');
+      case 'leaves':
+        return perms.includes('leave_management');
+      case 'stay_in_requests':
+        return perms.includes('room_management') || perms.includes('stay_in_hostel_requests');
+      case 'reports':
+        return perms.includes('course_management') || perms.includes('principal_course_management') || perms.includes('student_count_reports');
+      default:
+        return perms.includes(pageKey);
+    }
+  };
+
   const principalSections = [
     {
       title: 'MAIN',
@@ -162,50 +203,6 @@ const PrincipalDashboard = () => {
   useEffect(() => {
     setIsSidebarOpen(false);
   }, [pathname]);
-
-  // Removed duplicate notification polling - NotificationBell component already handles this
-  // This was causing duplicate API calls and console spam
-
-  const hasPermission = (permission) => {
-    const isSuperAdmin = user?.role === 'super_admin';
-    const isPrincipal = user?.role === 'principal';
-
-    console.log('🔐 Permission check:', {
-      permission,
-      userRole: user?.role,
-      userPermissions: user?.permissions,
-      isSuperAdmin,
-      isPrincipal,
-      hasPermission: isSuperAdmin || isPrincipal || user?.permissions?.includes(permission)
-    });
-    // Principals should have access to their own sections
-    return isSuperAdmin || isPrincipal || user?.permissions?.includes(permission);
-  };
-
-  const hasPageAccess = (pageKey) => {
-    if (user?.role === 'super_admin') return true;
-    if (!user?.permissions || !Array.isArray(user.permissions) || user.permissions.length === 0) return true;
-
-    const perms = user.permissions;
-    switch (pageKey) {
-      case 'dashboard_home':
-        return perms.includes('dashboard_home') || perms.includes('principal_dashboard_home');
-      case 'attendance':
-        return perms.includes('attendance_management') || perms.includes('principal_attendance_oversight');
-      case 'students':
-        return perms.includes('student_management') || perms.includes('principal_student_oversight');
-      case 'complaints':
-        return perms.includes('maintenance_ticket_management') || perms.includes('complaints_management');
-      case 'leaves':
-        return perms.includes('leave_management');
-      case 'stay_in_requests':
-        return perms.includes('room_management') || perms.includes('stay_in_hostel_requests');
-      case 'reports':
-        return perms.includes('course_management') || perms.includes('principal_course_management') || perms.includes('student_count_reports');
-      default:
-        return perms.includes(pageKey);
-    }
-  };
 
   const menuItems = [
     {
