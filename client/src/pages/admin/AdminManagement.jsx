@@ -965,12 +965,16 @@ const AdminManagement = () => {
         const uniqueAssignedCourses = [...new Set(resolvedCourses)];
         const uniqueAssignedBranches = [...new Set(resolvedBranches)];
 
+        const leaveCoursesToSend = roleType === 'custom'
+          ? (formData.leaveManagementCourses?.length > 0 ? formData.leaveManagementCourses : uniqueAssignedCourses)
+          : formData.leaveManagementCourses;
+
         endpoint = '/api/admin-management/sub-admins';
         requestData = {
           ...hrmsFields,
           permissions: formData.permissions,
           permissionAccessLevels: formData.permissionAccessLevels,
-          leaveManagementCourses: formData.leaveManagementCourses,
+          leaveManagementCourses: leaveCoursesToSend,
           customRoleId: roleType === 'custom' ? (formData.customRoleId || undefined) : undefined,
           email: formData.email || undefined,
           assignedCollegeIds: formData.assignedCollegeIds,
@@ -1096,12 +1100,17 @@ const AdminManagement = () => {
           });
         });
 
+        const uniqueCourses = [...new Set(resolvedCourses)];
+        const leaveCoursesToSend = roleType === 'custom'
+          ? (formData.leaveManagementCourses?.length > 0 ? formData.leaveManagementCourses : uniqueCourses)
+          : formData.leaveManagementCourses;
+
         endpoint = `/api/admin-management/sub-admins/${selectedAdmin._id}`;
-        updateData.leaveManagementCourses = formData.leaveManagementCourses;
+        updateData.leaveManagementCourses = leaveCoursesToSend;
         updateData.permissionAccessLevels = formData.permissionAccessLevels;
         updateData.assignedCollegeIds = formData.assignedCollegeIds;
         updateData.assignedCollegeScopes = formData.assignedCollegeScopes;
-        updateData.assignedCourses = [...new Set(resolvedCourses)];
+        updateData.assignedCourses = uniqueCourses;
         updateData.assignedBranches = [...new Set(resolvedBranches)];
         updateData.customRoleId = roleType === 'custom' ? (formData.customRoleId || null) : null;
       } else if (activeTab === 'wardens') {

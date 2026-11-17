@@ -158,7 +158,7 @@ export const createSubAdmin = async (req, res, next) => {
       customRoleName = customRole.name;
 
       // Handle course assignment based on custom role
-      if (customRole.courseAssignment === 'selected') {
+      if (customRole.courseAssignment === 'selected' && customRole.assignedCourses?.length > 0) {
         roleLeaveManagementCourses = customRole.assignedCourses;
       }
       if ((!assignedCollegeIds || assignedCollegeIds.length === 0) && customRole.assignedCollegeIds?.length > 0) {
@@ -173,26 +173,55 @@ export const createSubAdmin = async (req, res, next) => {
       if ((!assignedBranches || assignedBranches.length === 0) && customRole.assignedBranches?.length > 0) {
         assignedBranches = customRole.assignedBranches;
       }
-      // If courseAssignment is 'all', leaveManagementCourses will be handled dynamically
+
+      // If courses are already assigned from Card 1 & 2 or custom role, inherit for leave management
+      if ((!roleLeaveManagementCourses || roleLeaveManagementCourses.length === 0) && assignedCourses && assignedCourses.length > 0) {
+        roleLeaveManagementCourses = assignedCourses;
+      } else if ((!roleLeaveManagementCourses || roleLeaveManagementCourses.length === 0) && customRole.courseAssignment === 'all') {
+        // If courseAssignment is 'all' and colleges are assigned, resolve college courses from SQL
+        if (assignedCollegeIds && assignedCollegeIds.length > 0) {
+          try {
+            const { getCoursesFromSQL } = await import('../utils/courseBranchMapper.js');
+            const sqlCourses = await getCoursesFromSQL();
+            const collegeCourses = sqlCourses.filter(c => assignedCollegeIds.map(Number).includes(Number(c.college?.id)));
+            if (collegeCourses.length > 0) {
+              roleLeaveManagementCourses = collegeCourses.map(c => c.name);
+            }
+          } catch (e) {
+            console.error('Error resolving courses for custom role college scope:', e);
+          }
+        }
+      }
     }
 
     // Validate leave management courses if leave_management permission is selected
     if (rolePermissions && rolePermissions.includes('leave_management')) {
-      if (!roleLeaveManagementCourses || roleLeaveManagementCourses.length === 0) {
+      // For granular sub_admin (no custom role template), require explicit course selection
+      if (!customRoleId && (!roleLeaveManagementCourses || roleLeaveManagementCourses.length === 0)) {
         throw createError(400, 'At least one course must be selected for leave management permission');
       }
       
-      // Validate that all courses exist in SQL database and convert to course names
-      const { getCoursesFromSQL } = await import('../utils/courseBranchMapper.js');
-      const sqlCourses = await getCoursesFromSQL();
-      const validatedCourses = roleLeaveManagementCourses.map(courseIdOrName => {
-        const course = sqlCourses.find(c => c.name === courseIdOrName || c._id === courseIdOrName);
-        if (!course) {
-          throw createError(400, `Invalid course selected: ${courseIdOrName}. Course must exist in SQL database.`);
-        }
-        return course.name; // Store course name as string
-      });
-      roleLeaveManagementCourses = validatedCourses;
+      // If leave courses are resolved/provided, validate against SQL courses
+      if (roleLeaveManagementCourses && roleLeaveManagementCourses.length > 0) {
+        const { getCoursesFromSQL } = await import('../utils/courseBranchMapper.js');
+        const sqlCourses = await getCoursesFromSQL();
+        const validatedCourses = roleLeaveManagementCourses.map(courseIdOrName => {
+          const course = sqlCourses.find(c => 
+            c.name === courseIdOrName || 
+            c._id === courseIdOrName ||
+            c.name?.trim().toLowerCase() === courseIdOrName?.toString().trim().toLowerCase()
+          );
+          if (!course) {
+            // If custom role, allow string course name without failing
+            if (customRoleId && typeof courseIdOrName === 'string') {
+              return courseIdOrName;
+            }
+            throw createError(400, `Invalid course selected: ${courseIdOrName}. Course must exist in SQL database.`);
+          }
+          return course.name; // Store course name as string
+        }).filter(Boolean);
+        roleLeaveManagementCourses = validatedCourses;
+      }
     }
 
     // Create new admin
@@ -426,10 +455,18 @@ export const updateSubAdmin = async (req, res, next) => {
         admin.permissionAccessLevels = customRole.permissionAccessLevels;
         
         // Handle course assignment based on custom role
-        if (customRole.courseAssignment === 'selected') {
+        if (customRole.courseAssignment === 'selected' && customRole.assignedCourses?.length > 0) {
           admin.leaveManagementCourses = customRole.assignedCourses;
+          resolvedLeaveManagementCourses = customRole.assignedCourses;
+        } else if (assignedCourses && assignedCourses.length > 0) {
+          admin.leaveManagementCourses = assignedCourses;
+          resolvedLeaveManagementCourses = assignedCourses;
+        } else if (admin.assignedCourses && admin.assignedCourses.length > 0) {
+          admin.leaveManagementCourses = admin.assignedCourses;
+          resolvedLeaveManagementCourses = admin.assignedCourses;
         } else {
           admin.leaveManagementCourses = [];
+          resolvedLeaveManagementCourses = [];
         }
         if ((!assignedCollegeIds || assignedCollegeIds.length === 0) && customRole.assignedCollegeIds?.length > 0) {
           admin.assignedCollegeIds = customRole.assignedCollegeIds;
@@ -452,22 +489,33 @@ export const updateSubAdmin = async (req, res, next) => {
     }
 
     // Validate leave management courses if leave_management permission is selected
-    if (permissions && permissions.includes('leave_management')) {
-      if (!resolvedLeaveManagementCourses || resolvedLeaveManagementCourses.length === 0) {
+    const effectivePermissions = customRoleId ? admin.permissions : (permissions || admin.permissions);
+    if (effectivePermissions && effectivePermissions.includes('leave_management')) {
+      if (!customRoleId && admin.role !== 'custom' && (!resolvedLeaveManagementCourses || resolvedLeaveManagementCourses.length === 0)) {
         throw createError(400, 'At least one course must be selected for leave management permission');
       }
       
       // Validate that all courses exist in SQL database and convert to course names
-      const { getCoursesFromSQL } = await import('../utils/courseBranchMapper.js');
-      const sqlCourses = await getCoursesFromSQL();
-      const validatedCourses = resolvedLeaveManagementCourses.map(courseIdOrName => {
-        const course = sqlCourses.find(c => c.name === courseIdOrName || c._id === courseIdOrName);
-        if (!course) {
-          throw createError(400, `Invalid course selected: ${courseIdOrName}. Course must exist in SQL database.`);
-        }
-        return course.name; // Store course name as string
-      });
-      resolvedLeaveManagementCourses = validatedCourses;
+      if (resolvedLeaveManagementCourses && resolvedLeaveManagementCourses.length > 0) {
+        const { getCoursesFromSQL } = await import('../utils/courseBranchMapper.js');
+        const sqlCourses = await getCoursesFromSQL();
+        const validatedCourses = resolvedLeaveManagementCourses.map(courseIdOrName => {
+          const course = sqlCourses.find(c => 
+            c.name === courseIdOrName || 
+            c._id === courseIdOrName ||
+            c.name?.trim().toLowerCase() === courseIdOrName?.toString().trim().toLowerCase()
+          );
+          if (!course) {
+            if ((customRoleId || admin.role === 'custom') && typeof courseIdOrName === 'string') {
+              return courseIdOrName;
+            }
+            throw createError(400, `Invalid course selected: ${courseIdOrName}. Course must exist in SQL database.`);
+          }
+          return course.name; // Store course name as string
+        }).filter(Boolean);
+        resolvedLeaveManagementCourses = validatedCourses;
+        admin.leaveManagementCourses = validatedCourses;
+      }
     }
 
     // Update fields

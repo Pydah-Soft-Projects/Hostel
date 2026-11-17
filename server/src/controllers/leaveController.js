@@ -954,7 +954,7 @@ export const getAllLeaveRequests = async (req, res, next) => {
     }
 
     // Filter by admin's course permissions if they have leave_management permission
-    if (req.admin.role === 'sub_admin' && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
+    if (['sub_admin', 'custom'].includes(req.admin.role) && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
       const { assignedCourses, assignedCollegeId, assignedCollegeIds, assignedLevels } = req.admin;
       const orConditions = [];
 
@@ -1063,7 +1063,7 @@ export const getLeaveApprovalAbstract = async (req, res, next) => {
 
     const baseMatch = { reason: { $not: /^Bulk outing:/ } };
 
-    if (req.admin.role === 'sub_admin' && req.admin.permissions?.includes('leave_management')) {
+    if (['sub_admin', 'custom'].includes(req.admin.role) && req.admin.permissions?.includes('leave_management')) {
       const allowedCourses = await getAllowedCourseNames(req.admin);
       if (!allowedCourses.length) {
         return res.json({
@@ -1239,7 +1239,7 @@ export const verifyOTPAndApprove = async (req, res, next) => {
     }
 
     // Check course permissions for sub-admin (course from SQL when available)
-    if (req.admin.role === 'sub_admin' && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
+    if (['sub_admin', 'custom'].includes(req.admin.role) && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
       const enrichedStudent = await enrichStudentAcademics(leave.student);
       const studentCourse = enrichedStudent.course || leave.student.course?.name || leave.student.course;
       const { assignedCourses, assignedCollegeId, assignedLevels } = req.admin;
@@ -1508,10 +1508,12 @@ export const rejectLeaveRequest = async (req, res, next) => {
       throw createError(404, 'Leave request not found');
     }
 
-    // Check course permissions for sub-admin
-    if (req.admin.role === 'sub_admin' && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
-      if (!req.admin.leaveManagementCourses || !req.admin.leaveManagementCourses.includes(leave.student.course.toString())) {
-        throw createError(403, 'You do not have permission to reject leave requests for this student\'s course');
+    // Check course permissions for sub-admin / custom admin
+    if (['sub_admin', 'custom'].includes(req.admin.role) && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
+      if (req.admin.leaveManagementCourses && req.admin.leaveManagementCourses.length > 0) {
+        if (!req.admin.leaveManagementCourses.includes(leave.student.course.toString())) {
+          throw createError(403, 'You do not have permission to reject leave requests for this student\'s course');
+        }
       }
     }
 
