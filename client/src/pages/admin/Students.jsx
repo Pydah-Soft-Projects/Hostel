@@ -27,8 +27,10 @@ const TABS = [
 ];
 
 const FILTER_LABELS = {
+  college: 'College',
   course: 'Course',
   branch: 'Branch',
+  year: 'Year',
   hostel: 'Hostel',
   category: 'Category',
   roomNumber: 'Room',
@@ -325,8 +327,10 @@ const Students = () => {
   const [isLiveMode, setIsLiveMode] = useState(false);
   const [filters, setFilters] = useState({
     search: '',
+    college: '',
     course: '',
     branch: '',
+    year: '',
     hostel: '',
     category: '',
     roomNumber: '',
@@ -442,7 +446,9 @@ const Students = () => {
   const [bedLockerAvailability, setBedLockerAvailability] = useState(null);
   const [loadingBedLocker, setLoadingBedLocker] = useState(false);
 
-  // Dynamic course and branch data
+  // Dynamic college, course and branch data
+  const [colleges, setColleges] = useState([]);
+  const [loadingColleges, setLoadingColleges] = useState(false);
   const [courses, setCourses] = useState([]);
   const [branches, setBranches] = useState([]);
   const [allBranches, setAllBranches] = useState([]);
@@ -473,9 +479,16 @@ const Students = () => {
         return matchesCollege && matchesCourse;
       });
     }
+    if (filters.college) {
+      const targetCollegeId = Number(filters.college);
+      list = list.filter(c => {
+        const cColId = c.college?.id != null ? Number(c.college.id) : (c.college != null ? Number(c.college) : null);
+        return cColId === targetCollegeId;
+      });
+    }
     const names = list.map(c => c.name).filter(Boolean);
     return Array.from(new Set(names)).sort();
-  }, [courses, user]);
+  }, [courses, filters.college, user]);
 
   const branchOptions = useMemo(() => {
     let list = allBranches;
@@ -492,13 +505,37 @@ const Students = () => {
         return matchesCollege && matchesCourse && matchesBranch;
       });
     }
+    if (filters.college) {
+      const targetCollegeId = Number(filters.college);
+      list = list.filter(b => {
+        const bColId = b.college?.id != null ? Number(b.college.id) : (b.college != null ? Number(b.college) : null);
+        return bColId === targetCollegeId;
+      });
+    }
     const targetCourse = filters.course;
     const filtered = targetCourse
       ? list.filter(branch => normalizeText(branch.course?.name || branch.courseName || branch.course) === normalizeText(targetCourse))
       : list;
     const names = filtered.map(b => b.name).filter(Boolean);
     return Array.from(new Set(names)).sort();
-  }, [allBranches, filters.course, user]);
+  }, [allBranches, filters.college, filters.course, user]);
+
+  const yearOptions = useMemo(() => {
+    let maxYears = 4;
+    if (filters.course) {
+      const matchedCourse = courses.find(
+        c => normalizeText(c.name) === normalizeText(filters.course) &&
+          (!filters.college || Number(c.college?.id ?? c.college) === Number(filters.college))
+      ) || courses.find(c => normalizeText(c.name) === normalizeText(filters.course));
+      if (matchedCourse?.duration) {
+        maxYears = Number(matchedCourse.duration) || 4;
+      }
+    } else if (courses.length > 0) {
+      const maxDuration = Math.max(...courses.map(c => Number(c.duration) || 0));
+      if (maxDuration > 0) maxYears = maxDuration;
+    }
+    return Array.from({ length: maxYears }, (_, idx) => idx + 1);
+  }, [courses, filters.course, filters.college]);
 
 
   // Debounce search term
@@ -548,8 +585,10 @@ const Students = () => {
       const params = new URLSearchParams();
 
       // Add filters only if they have values (excluding search and pagination)
+      if (filters.college) params.append('college', filters.college);
       if (filters.course) params.append('course', filters.course);
       if (filters.branch) params.append('branch', filters.branch);
+      if (filters.year) params.append('year', filters.year);
       if (filters.hostel) params.append('hostel', filters.hostel);
       if (filters.category) params.append('category', filters.category);
       if (filters.roomNumber) params.append('roomNumber', filters.roomNumber);
@@ -565,6 +604,26 @@ const Students = () => {
     }
   };
 
+
+  // Fetch colleges from backend
+  const fetchColleges = async () => {
+    setLoadingColleges(true);
+    try {
+      const res = await api.get('/api/course-management/colleges');
+      if (res.data.success) {
+        let list = res.data.data || [];
+        if (user?.role !== 'super_admin' && user?.assignedCollegeIds?.length > 0) {
+          const allowedCollegeIds = user.assignedCollegeIds.map(Number);
+          list = list.filter(c => allowedCollegeIds.includes(Number(c.id)));
+        }
+        setColleges(list);
+      }
+    } catch (err) {
+      console.error('Error fetching colleges:', err);
+    } finally {
+      setLoadingColleges(false);
+    }
+  };
 
   // Fetch courses from backend
   const fetchCourses = async () => {
@@ -1119,8 +1178,10 @@ const Students = () => {
 
       // Add filters only if they have values
       if (filters.search) params.append('search', filters.search);
+      if (filters.college) params.append('college', filters.college);
       if (filters.course) params.append('course', filters.course);
       if (filters.branch) params.append('branch', filters.branch);
+      if (filters.year) params.append('year', filters.year);
       if (filters.hostel) params.append('hostel', filters.hostel);
       if (filters.category) params.append('category', filters.category);
       if (filters.roomNumber) params.append('roomNumber', filters.roomNumber);
@@ -1151,7 +1212,7 @@ const Students = () => {
         setTableLoading(false);
       }
     }
-  }, [currentPage, filters.search, filters.course, filters.branch, filters.hostel, filters.category, filters.roomNumber, filters.academicYear, filters.hostelStatus, debouncedSearchTerm]);
+  }, [currentPage, filters.search, filters.college, filters.course, filters.branch, filters.year, filters.hostel, filters.category, filters.roomNumber, filters.academicYear, filters.hostelStatus, debouncedSearchTerm]);
 
 
   const isInitialFetch = React.useRef(true);
@@ -1168,10 +1229,11 @@ const Students = () => {
       fetchStudents(isFirst);
       fetchCourseCounts();
     }
-  }, [tab, currentPage, filters.course, filters.branch, filters.hostel, filters.category, filters.roomNumber, filters.academicYear, filters.hostelStatus, debouncedSearchTerm]);
+  }, [tab, currentPage, filters.college, filters.course, filters.branch, filters.year, filters.hostel, filters.category, filters.roomNumber, filters.academicYear, filters.hostelStatus, debouncedSearchTerm]);
 
   // Check email service status and fetch courses on component mount
   useEffect(() => {
+    fetchColleges();
     fetchCourses();
     fetchBranches();
     fetchHostels(); // Fetch hostels on mount
@@ -1936,8 +1998,16 @@ const Students = () => {
       const newFilters = { ...prev, [name]: value };
 
       // Reset dependent fields when parent field changes
+      if (name === 'college') {
+        newFilters.course = '';
+        newFilters.branch = '';
+        fetchBranches();
+      }
       if (name === 'course') {
         newFilters.branch = '';
+        if (value && newFilters.year && Number(newFilters.year) > getCourseDuration(value)) {
+          newFilters.year = '';
+        }
         fetchBranches(value);
       }
       if (name === 'hostel') {
@@ -2007,8 +2077,10 @@ const Students = () => {
     try {
       const params = new URLSearchParams();
       if (filters.search) params.append('search', filters.search);
+      if (filters.college) params.append('college', filters.college);
       if (filters.course) params.append('course', filters.course);
       if (filters.branch) params.append('branch', filters.branch);
+      if (filters.year) params.append('year', filters.year);
       if (filters.hostel) params.append('hostel', filters.hostel);
       if (filters.category) params.append('category', filters.category);
       if (filters.roomNumber) params.append('roomNumber', filters.roomNumber);
@@ -2251,8 +2323,10 @@ const Students = () => {
     try {
       const params = new URLSearchParams();
       if (filters.search) params.append('search', filters.search);
+      if (filters.college) params.append('college', filters.college);
       if (filters.course) params.append('course', filters.course);
       if (filters.branch) params.append('branch', filters.branch);
+      if (filters.year) params.append('year', filters.year);
       if (filters.hostel) params.append('hostel', filters.hostel);
       if (filters.category) params.append('category', filters.category);
       if (filters.roomNumber) params.append('roomNumber', filters.roomNumber);
@@ -2364,8 +2438,10 @@ const Students = () => {
     try {
       const params = new URLSearchParams();
       if (filters.search) params.append('search', filters.search);
+      if (filters.college) params.append('college', filters.college);
       if (filters.course) params.append('course', filters.course);
       if (filters.branch) params.append('branch', filters.branch);
+      if (filters.year) params.append('year', filters.year);
       if (filters.hostel) params.append('hostel', filters.hostel);
       if (filters.category) params.append('category', filters.category);
       if (filters.roomNumber) params.append('roomNumber', filters.roomNumber);
@@ -3916,6 +3992,20 @@ const Students = () => {
               />
             </div>
             <select
+              name="college"
+              value={filters.college}
+              onChange={handleFilterChange}
+              disabled={loadingColleges}
+              className="min-w-[100px] flex-1 shrink-0 px-2 py-1.5 text-xs border border-gray-300 rounded-md focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+            >
+              <option value="">{loadingColleges ? 'Colleges...' : 'College'}</option>
+              {colleges.map((college) => (
+                <option key={college.id} value={String(college.id)}>
+                  {college.name}
+                </option>
+              ))}
+            </select>
+            <select
               name="course"
               value={filters.course}
               onChange={handleFilterChange}
@@ -3940,6 +4030,19 @@ const Students = () => {
               {branchOptions.map(branchName => (
                 <option key={branchName} value={branchName}>
                   {branchName}
+                </option>
+              ))}
+            </select>
+            <select
+              name="year"
+              value={filters.year}
+              onChange={handleFilterChange}
+              className="min-w-[85px] flex-1 shrink-0 px-2 py-1.5 text-xs border border-gray-300 rounded-md focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+            >
+              <option value="">Year</option>
+              {yearOptions.map(yr => (
+                <option key={yr} value={String(yr)}>
+                  Year {yr}
                 </option>
               ))}
             </select>
@@ -4007,8 +4110,10 @@ const Students = () => {
               onClick={() => {
                 setFilters({
                   search: '',
+                  college: '',
                   course: '',
                   branch: '',
+                  year: '',
                   hostel: '',
                   category: '',
                   roomNumber: '',
@@ -4033,7 +4138,9 @@ const Students = () => {
                   const label = FILTER_LABELS[key] || key;
                   const chipValue = key === 'hostel'
                     ? toDisplayText(hostels.find((h) => h._id === value), value)
-                    : formatFilterChipValue(key, value);
+                    : key === 'college'
+                      ? toDisplayText(colleges.find((c) => String(c.id) === String(value))?.name, value)
+                      : formatFilterChipValue(key, value);
                   return (
                     <span
                       key={key}
@@ -4851,8 +4958,10 @@ const Students = () => {
                 onClick={() => {
                   setFilters({
                     search: '',
+                    college: '',
                     course: '',
                     branch: '',
+                    year: '',
                     hostel: '',
                     category: '',
                     roomNumber: '',

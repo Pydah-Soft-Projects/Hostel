@@ -610,12 +610,27 @@ export const enrichStudentsAcademics = async (students, options = {}) => {
 };
 
 export const matchesAcademicFilters = (student, filters = {}) => {
-  const { course, branch, year, allowedCourses, allowedBranches, allowedCollegeIds } = filters;
+  const { course, branch, year, college, allowedCourses, allowedBranches, allowedCollegeIds } = filters;
   const norm = (v) => (v || '').toString().trim().toUpperCase().replace(/\./g, '').replace(/\s+/g, '');
 
   if (course?.trim() && norm(student.course) !== norm(course)) return false;
   if (branch?.trim() && norm(student.branch) !== norm(branch)) return false;
   if (year != null && year !== '' && Number(student.year) !== Number(year)) return false;
+
+  if (college != null && String(college).trim() !== '') {
+    const colTarget = String(college).trim();
+    const sColId = student.college?.id != null
+      ? Number(student.college.id)
+      : (typeof student.college === 'number' ? Number(student.college) : null);
+    if (/^\d+$/.test(colTarget)) {
+      if (sColId == null || sColId !== Number(colTarget)) return false;
+    } else {
+      const colName = norm(student.college?.name);
+      const colCode = norm(student.college?.code);
+      const normTarget = norm(colTarget);
+      if (colName !== normTarget && colCode !== normTarget) return false;
+    }
+  }
 
   if (allowedCourses && Array.isArray(allowedCourses) && allowedCourses.length > 0) {
     const sCourse = norm(student.course);

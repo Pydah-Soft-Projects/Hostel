@@ -1138,8 +1138,13 @@ export const bulkAddStudents = async (req, res) => {
 // Get all students with pagination and filters
 export const getStudents = async (req, res, next) => {
   try {
-    let { page = 1, limit = 10, course, branch, gender, category, roomNumber, batch, academicYear, year, search, hostelStatus, hostel, skipFeesAndConcessions } = req.query;
-    const academicFilters = { course, branch, year: year ? parseInt(year, 10) : undefined };
+    let { page = 1, limit = 10, course, branch, gender, category, roomNumber, batch, academicYear, year, college, search, hostelStatus, hostel, skipFeesAndConcessions } = req.query;
+    const academicFilters = {
+      course,
+      branch,
+      year: year ? parseInt(year, 10) : undefined,
+      college: college ? String(college).trim() : undefined
+    };
 
     // Resolve user/admin scope (Colleges, Courses, Branches)
     const adminUser = req.admin || req.user;
@@ -1162,6 +1167,7 @@ export const getStudents = async (req, res, next) => {
       academicFilters.course ||
       academicFilters.branch ||
       academicFilters.year ||
+      academicFilters.college ||
       (academicFilters.allowedCourses && academicFilters.allowedCourses.length > 0) ||
       (academicFilters.allowedBranches && academicFilters.allowedBranches.length > 0) ||
       (academicFilters.allowedCollegeIds && academicFilters.allowedCollegeIds.length > 0)
@@ -2272,8 +2278,13 @@ export const getStudentsCount = async (req, res, next) => {
 // Get course counts for admin dashboard (resolves sql_* and course name strings)
 export const getCourseCounts = async (req, res, next) => {
   try {
-    const { course, branch, category, roomNumber, academicYear, hostelStatus, hostel } = req.query;
-    const academicFilters = { course, branch };
+    const { course, branch, year, college, category, roomNumber, academicYear, hostelStatus, hostel } = req.query;
+    const academicFilters = {
+      course,
+      branch,
+      year: year ? parseInt(year, 10) : undefined,
+      college: college ? String(college).trim() : undefined
+    };
 
     const adminUser = req.admin || req.user;
     if (adminUser) {
@@ -2290,6 +2301,8 @@ export const getCourseCounts = async (req, res, next) => {
     const hasAcademicFilter = !!(
       academicFilters.course ||
       academicFilters.branch ||
+      academicFilters.year ||
+      academicFilters.college ||
       (academicFilters.allowedCollegeIds && academicFilters.allowedCollegeIds.length > 0) ||
       (academicFilters.allowedCourses && academicFilters.allowedCourses.length > 0) ||
       (academicFilters.allowedBranches && academicFilters.allowedBranches.length > 0)
@@ -2328,7 +2341,13 @@ export const getCourseCounts = async (req, res, next) => {
       }
       if (hostel) query.hostel = hostel;
 
-      enriched = await User.find(query).select('course').lean();
+      if (academicFilters.year || academicFilters.college || (academicFilters.allowedCollegeIds && academicFilters.allowedCollegeIds.length > 0)) {
+        const allDocs = await User.find(query).select('-password').lean();
+        const enrichedDocs = await enrichStudentsAcademics(allDocs, { skipFeesAndConcessions: true });
+        enriched = enrichedDocs.filter(s => matchesAcademicFilters(s, academicFilters));
+      } else {
+        enriched = await User.find(query).select('course').lean();
+      }
     }
 
     const countsObject = {};

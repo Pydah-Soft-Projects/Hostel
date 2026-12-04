@@ -725,6 +725,7 @@ export const fetchStudentsForAcademicYear = async ({
     academicFilters.course ||
     academicFilters.branch ||
     academicFilters.year ||
+    academicFilters.college ||
     (academicFilters.allowedCourses && academicFilters.allowedCourses.length > 0) ||
     (academicFilters.allowedBranches && academicFilters.allowedBranches.length > 0) ||
     (academicFilters.allowedCollegeIds && academicFilters.allowedCollegeIds.length > 0)
