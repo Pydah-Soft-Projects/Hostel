@@ -59,6 +59,7 @@ const academicYearOptions = () => {
 const FeeStructureManagement = () => {
   const { courses = [], branches = [] } = useCoursesBranches();
 
+  const [colleges, setColleges] = useState([]);
   const [hostels, setHostels] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -93,6 +94,7 @@ const FeeStructureManagement = () => {
 
   const [filters, setFilters] = useState({
     academicYear: academicYearOptions()[2],
+    college: '',
     course: '',
     year: '',
     hostelId: '',
@@ -109,6 +111,19 @@ const FeeStructureManagement = () => {
   });
 
   const [rows, setRows] = useState([]);
+
+  const loadColleges = async () => {
+    try {
+      const res = await api.get('/api/course-management/colleges');
+      if (res.data.success) {
+        setColleges(Array.isArray(res.data.data) ? res.data.data : []);
+      } else {
+        setColleges([]);
+      }
+    } catch (err) {
+      console.error('Error loading colleges', err);
+    }
+  };
 
   const loadHostels = async () => {
     try {
@@ -174,12 +189,13 @@ const FeeStructureManagement = () => {
   };
 
   useEffect(() => {
+    loadColleges();
     loadHostels();
   }, []);
 
   useEffect(() => {
     fetchRows();
-  }, [filters.academicYear, filters.course, filters.year, filters.hostelId, filters.categoryId]);
+  }, [filters.academicYear, filters.college, filters.course, filters.year, filters.hostelId, filters.categoryId]);
 
   useEffect(() => {
     if (form.hostelId) {
@@ -713,9 +729,44 @@ const FeeStructureManagement = () => {
     }
   };
 
+  const filteredCoursesForFilter = useMemo(() => {
+    if (!filters.college) return courses;
+    const targetCollegeId = Number(filters.college);
+    return courses.filter((c) => {
+      const cColId = c.college?.id != null ? Number(c.college.id) : (c.college != null ? Number(c.college) : null);
+      return cColId === targetCollegeId;
+    });
+  }, [courses, filters.college]);
+
+  const filterYearOptions = useMemo(() => {
+    let maxYears = 4;
+    if (filters.course) {
+      const matched = courses.find(
+        (c) => c.name === filters.course || c._id === filters.course
+      );
+      if (matched?.duration) {
+        maxYears = Number(matched.duration) || 4;
+      }
+    } else if (filteredCoursesForFilter.length > 0) {
+      const maxDur = Math.max(...filteredCoursesForFilter.map((c) => Number(c.duration) || 0));
+      if (maxDur > 0) maxYears = maxDur;
+    }
+    return Array.from({ length: maxYears }, (_, idx) => String(idx + 1));
+  }, [filters.course, courses, filteredCoursesForFilter]);
+
   const handleFilterChange = (key, value) => {
     setFilters((prev) => {
       const updated = { ...prev, [key]: value };
+      if (key === 'college') {
+        updated.course = '';
+      }
+      if (key === 'course' && value) {
+        const matched = courses.find((c) => c.name === value || c._id === value);
+        const maxDur = Number(matched?.duration) || 4;
+        if (updated.year && Number(updated.year) > maxDur) {
+          updated.year = '';
+        }
+      }
       if (key === 'hostelId') {
         updated.categoryId = '';
       }
@@ -778,7 +829,7 @@ const FeeStructureManagement = () => {
 
         {/* Filters */}
         <div className="mb-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-4">
             <div>
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
                 Academic Year
@@ -796,6 +847,22 @@ const FeeStructureManagement = () => {
 
             <div>
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
+                College
+              </label>
+              <select
+                value={filters.college}
+                onChange={(e) => handleFilterChange('college', e.target.value)}
+                className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
+              >
+                <option value="">All Colleges</option>
+                {colleges.map((col) => (
+                  <option key={col.id} value={String(col.id)}>{col.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
                 Course
               </label>
               <select
@@ -804,8 +871,8 @@ const FeeStructureManagement = () => {
                 className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
               >
                 <option value="">All Courses</option>
-                {courses?.map((c) => (
-                  <option key={c._id || c.name} value={c.name}>{c.name}</option>
+                {filteredCoursesForFilter?.map((c) => (
+                  <option key={c._id || c.name} value={c.name}>{getCourseOptionLabel(c)}</option>
                 ))}
               </select>
             </div>
@@ -814,15 +881,16 @@ const FeeStructureManagement = () => {
               <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
                 Year
               </label>
-              <input
-                type="number"
-                min="1"
-                max="10"
+              <select
                 value={filters.year}
                 onChange={(e) => handleFilterChange('year', e.target.value)}
                 className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm"
-                placeholder="Year"
-              />
+              >
+                <option value="">All Years</option>
+                {filterYearOptions.map((y) => (
+                  <option key={y} value={y}>Year {y}</option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -854,6 +922,7 @@ const FeeStructureManagement = () => {
               onClick={() => {
                 setFilters({
                   academicYear: academicYearOptions()[2],
+                  college: '',
                   course: '',
                   year: '',
                   hostelId: '',

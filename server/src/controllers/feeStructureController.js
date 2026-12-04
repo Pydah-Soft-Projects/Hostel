@@ -227,6 +227,7 @@ export const listAdminFeeStructures = async (req, res) => {
   try {
     const {
       academicYear,
+      college,
       course,
       branch,
       year,
@@ -241,6 +242,25 @@ export const listAdminFeeStructures = async (req, res) => {
     if (course) {
       const variants = await buildCourseQueryVariants(course);
       query.course = variants.length > 1 ? { $in: variants } : variants[0] || course;
+    } else if (college) {
+      const sqlCourses = await getCoursesFromSQL();
+      const colTarget = String(college).trim();
+      const matchingCourses = sqlCourses.filter((c) => {
+        if (/^\d+$/.test(colTarget)) {
+          return Number(c.college?.id) === Number(colTarget);
+        }
+        const normTarget = normCourseKey(colTarget);
+        return (
+          normCourseKey(c.college?.name) === normTarget ||
+          normCourseKey(c.college?.code) === normTarget
+        );
+      });
+      const allVariants = new Set();
+      for (const mc of matchingCourses) {
+        const variants = await buildCourseQueryVariants(mc.name);
+        variants.forEach((v) => allVariants.add(v));
+      }
+      query.course = { $in: [...allVariants] };
     }
     if (branch) query.branch = branch;
     if (year) query.year = parseInt(year, 10);
