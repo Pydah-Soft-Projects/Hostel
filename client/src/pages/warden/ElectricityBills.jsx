@@ -1574,6 +1574,11 @@ const ElectricityBills = () => {
                                   <div className="mt-1 space-y-0.5">
                                     <p className="text-[10px] text-gray-400">
                                       Billed duration: <span className="font-medium text-gray-600">{billingDays} days</span>
+                                      {' · '}
+                                      Attendance ({bulkMonth}):{' '}
+                                      <span className="font-medium text-blue-600">
+                                        {s.attendanceDays ?? 0} / {totalDaysInMonth} days
+                                      </span>
                                     </p>
                                     {hasJoinedMidMonth && (
                                       <p className="text-[10px] text-blue-600 font-medium">
