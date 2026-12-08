@@ -66,17 +66,17 @@ const ElectricityBills = () => {
     // Get current year and month (0-indexed, so December is 11)
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth(); // 0-11 (0 = January, 11 = December)
-    
+
     // Calculate previous month
     let prevYear = currentYear;
     let prevMonth = currentMonth - 1;
-    
+
     // Handle January (month 0) - go back to December of previous year
     if (prevMonth < 0) {
       prevMonth = 11; // December
       prevYear = currentYear - 1;
     }
-    
+
     // Format as YYYY-MM (month is 1-indexed for display, so add 1)
     const monthStr = String(prevMonth + 1).padStart(2, '0');
     return `${prevYear}-${monthStr}`;
@@ -206,7 +206,7 @@ const ElectricityBills = () => {
           const hostelLabel = getHostelLabel(room.hostel);
           const hostelCode = getHostelCode(room.hostel);
           const categoryLabel = getCategoryLabel(room.category);
-          
+
           if (isDualMeter) {
             return {
               roomId: room._id,
@@ -283,10 +283,10 @@ const ElectricityBills = () => {
   const handleEditBill = (roomId) => {
     const room = rooms.find(r => r._id === roomId);
     const existingBill = bulkMonth ? room?.electricityBills.find(b => b.month === bulkMonth) : null;
-    
+
     if (existingBill) {
       const isDualMeter = room.meterType === 'dual';
-      
+
       // Store original values for cancel functionality
       if (isDualMeter) {
         setEditModeData(prev => ({
@@ -309,10 +309,10 @@ const ElectricityBills = () => {
           }
         }));
       }
-      
+
       // Enable edit mode
       setEditingBills(prev => new Set([...prev, roomId]));
-      
+
       // Update bulk bill data with existing bill values for editing
       setBulkBillData(prevData =>
         prevData.map(bill => {
@@ -363,14 +363,14 @@ const ElectricityBills = () => {
         })
       );
     }
-    
+
     // Remove from editing set
     setEditingBills(prev => {
       const newSet = new Set(prev);
       newSet.delete(roomId);
       return newSet;
     });
-    
+
     // Clean up edit mode data
     setEditModeData(prev => {
       const newData = { ...prev };
@@ -682,12 +682,12 @@ const ElectricityBills = () => {
   };
 
   useEffect(() => {
-  fetchHostels();
-}, []);
+    fetchHostels();
+  }, []);
 
-useEffect(() => {
+  useEffect(() => {
     fetchRooms();
-}, [filters]);
+  }, [filters]);
 
   // Fetch reports data
   const fetchReportsData = async () => {
@@ -700,7 +700,7 @@ useEffect(() => {
       const response = await api.get('/api/admin/rooms', { params });
       if (response.data.success) {
         const fetchedRooms = response.data.data.rooms || [];
-        
+
         // Process rooms to extract all bills
         const processedData = fetchedRooms.map(room => {
           // Get all bills, optionally filtered by month and payment status
@@ -714,10 +714,10 @@ useEffect(() => {
               return status === reportsPaymentFilter;
             });
           }
-          
+
           // Sort bills by month (newest first)
           bills = [...bills].sort((a, b) => b.month.localeCompare(a.month));
-          
+
           return {
             roomNumber: room.roomNumber,
             gender: room.gender,
@@ -729,10 +729,10 @@ useEffect(() => {
             totalAmount: bills.reduce((sum, bill) => sum + (bill.total || 0), 0)
           };
         });
-        
+
         // Sort by room number
         processedData.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber));
-        
+
         setReportsData(processedData);
       } else {
         throw new Error('Failed to fetch reports data');
@@ -1009,7 +1009,7 @@ useEffect(() => {
 
     const billsToSave = bulkBillData.filter(bill => {
       if (!bill.isEdited) return false;
-      
+
       if (bill.meterType === 'dual') {
         // Dual meter validation
         const m1Start = Number(bill.meter1StartUnits) || 0;
@@ -1039,7 +1039,7 @@ useEffect(() => {
             roomId: b.roomId,
             rate: b.rate !== '' ? Number(b.rate) : undefined,
           };
-          
+
           if (b.meterType === 'dual') {
             return {
               ...baseBill,
@@ -1094,7 +1094,7 @@ useEffect(() => {
     setSavingRoomId(roomId);
     try {
       let payload;
-      
+
       if (isDualMeter) {
         payload = {
           month: billData.month,
@@ -1169,7 +1169,7 @@ useEffect(() => {
             : '';
         toast.success(
           (d.message || `Removed bills for ${bulkMonth}. ${d.modifiedCount ?? 0} rooms updated.`) +
-            demandNote
+          demandNote
         );
         fetchRooms();
       } else {
@@ -1199,11 +1199,10 @@ useEffect(() => {
         <div className="flex gap-2 border border-gray-200 rounded-lg bg-white shadow-sm overflow-hidden">
           <button
             onClick={() => setActiveTab('reports')}
-            className={`px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === 'reports'
-                ? 'bg-blue-600 text-white'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
+            className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === 'reports'
+              ? 'bg-blue-600 text-white'
+              : 'text-gray-600 hover:bg-gray-100'
+              }`}
           >
             <div className="flex items-center gap-2">
               <DocumentChartBarIcon className="w-4 h-4" />
@@ -1212,11 +1211,10 @@ useEffect(() => {
           </button>
           <button
             onClick={() => setActiveTab('billing')}
-            className={`px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === 'billing'
-                ? 'bg-blue-600 text-white'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
+            className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === 'billing'
+              ? 'bg-blue-600 text-white'
+              : 'text-gray-600 hover:bg-gray-100'
+              }`}
           >
             <div className="flex items-center gap-2">
               <TableCellsIcon className="w-4 h-4" />
@@ -1225,11 +1223,10 @@ useEffect(() => {
           </button>
           <button
             onClick={() => setActiveTab('settings')}
-            className={`px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === 'settings'
-                ? 'bg-blue-600 text-white'
-                : 'text-gray-600 hover:bg-gray-100'
-            }`}
+            className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === 'settings'
+              ? 'bg-blue-600 text-white'
+              : 'text-gray-600 hover:bg-gray-100'
+              }`}
           >
             <div className="flex items-center gap-2">
               <Cog6ToothIcon className="w-4 h-4" />
@@ -1243,884 +1240,527 @@ useEffect(() => {
       {activeTab === 'billing' && (
         <>
 
-      {/* Filters and Controls */}
-      <div className="bg-white rounded-lg shadow-sm p-2.5 sm:p-3 mb-3 sm:mb-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 mb-2 sm:mb-3">
-          <div>
-            <label className="block text-[11px] sm:text-xs font-medium text-gray-700 mb-0.5">
-              Hostel
-            </label>
-            <select
-              name="hostel"
-              value={filters.hostel}
-              onChange={handleFilterChange}
-              className="w-full px-2.5 py-1.5 text-[11px] sm:text-xs border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="">All Hostels</option>
-              {hostels.map(h => (
-                <option key={h._id || h.id || h.name} value={getId(h._id || h)}>
-                  {getHostelLabel(h)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] sm:text-xs font-medium text-gray-700 mb-0.5">
-              Category
-            </label>
-            <select
-              name="category"
-              value={filters.category}
-              onChange={handleFilterChange}
-              disabled={!filters.hostel}
-              className="w-full px-2.5 py-1.5 text-[11px] sm:text-xs border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100"
-            >
-              <option value="">All Categories</option>
-              {categories
-                .filter(c => getId(c.hostel?._id || c.hostel) === filters.hostel)
-                .map(c => (
-                  <option key={c._id} value={getId(c._id || c)}>
-                    {getCategoryLabel(c)}
-                  </option>
-                ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] sm:text-xs font-medium text-gray-700 mb-0.5">Billing Month</label>
-            <input
-              type="month"
-              value={bulkMonth}
-              onChange={(e) => setBulkMonth(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-[11px] sm:text-xs border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSaveBulkBills}
-            disabled={isSavingBulk || !canManageBills || syncingAll}
-            className={`px-3 py-1.5 text-[11px] sm:text-xs rounded-md transition-colors whitespace-nowrap ${canManageBills && !isSavingBulk && !syncingAll
-              ? 'bg-green-600 text-white hover:bg-green-700'
-              : 'bg-gray-400 text-gray-200 cursor-not-allowed'
-              }`}
-            title={!canManageBills ? 'You need full access to manage electricity bills' : 'Save all edited bills'}
-          >
-            {!canManageBills ? <LockClosedIcon className="w-4 h-4" /> : (isSavingBulk ? 'Saving...' : 'Save All Bills')}
-          </button>
-          <button
-            type="button"
-            onClick={handleSyncAllBillDemands}
-            disabled={syncingAll || !!syncingRoomId || !canManageBills || !bulkMonth || !savedFeeHead.id}
-            className={`px-3 py-1.5 text-[11px] sm:text-xs rounded-md transition-colors whitespace-nowrap ${
-              canManageBills && bulkMonth && savedFeeHead.id && !syncingAll && !syncingRoomId
-                ? 'bg-blue-600 text-white hover:bg-blue-700'
-                : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-            }`}
-            title={
-              !bulkMonth
-                ? 'Select a billing month first'
-                : !savedFeeHead.id
-                  ? 'Save an electricity fee head in Settings first'
-                  : !canManageBills
-                    ? 'You need full access'
-                    : 'Sync fee demands for all billed rooms this month'
-            }
-          >
-            {syncingAll ? 'Syncing All…' : 'Sync All'}
-          </button>
-          <button
-            type="button"
-            onClick={handleClearMonthBills}
-            disabled={isClearingMonth || !canManageBills || !bulkMonth || syncingAll}
-            className={`px-3 py-1.5 text-[11px] sm:text-xs rounded-md transition-colors whitespace-nowrap ${canManageBills && bulkMonth && !isClearingMonth && !syncingAll
-              ? 'bg-red-600 text-white hover:bg-red-700'
-              : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-              }`}
-            title={!bulkMonth ? 'Select a month first' : !canManageBills ? 'You need full access' : `Delete bills for selected month${filters.hostel || filters.category ? ' (filtered rooms only)' : ''}`}
-          >
-            {isClearingMonth ? 'Removing...' : 'Remove Month'}
-          </button>
-        </div>
-        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 sm:p-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div className="min-w-0">
-              <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-amber-800">
-                Generator Bill (Hostel)
-              </p>
-              <p className="text-[11px] sm:text-xs text-amber-700">
-                Diesel litres × ₹/litre = hostel total, shared by attendance (same rules as electricity).
-              </p>
+          {/* Filters and Controls */}
+          <div className="bg-white rounded-lg shadow-sm p-2.5 sm:p-3 mb-3 sm:mb-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 mb-2 sm:mb-3">
+              <div>
+                <label className="block text-[11px] sm:text-xs font-medium text-gray-700 mb-0.5">
+                  Hostel
+                </label>
+                <select
+                  name="hostel"
+                  value={filters.hostel}
+                  onChange={handleFilterChange}
+                  className="w-full px-2.5 py-1.5 text-[11px] sm:text-xs border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                >
+                  <option value="">All Hostels</option>
+                  {hostels.map(h => (
+                    <option key={h._id || h.id || h.name} value={getId(h._id || h)}>
+                      {getHostelLabel(h)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] sm:text-xs font-medium text-gray-700 mb-0.5">
+                  Category
+                </label>
+                <select
+                  name="category"
+                  value={filters.category}
+                  onChange={handleFilterChange}
+                  disabled={!filters.hostel}
+                  className="w-full px-2.5 py-1.5 text-[11px] sm:text-xs border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100"
+                >
+                  <option value="">All Categories</option>
+                  {categories
+                    .filter(c => getId(c.hostel?._id || c.hostel) === filters.hostel)
+                    .map(c => (
+                      <option key={c._id} value={getId(c._id || c)}>
+                        {getCategoryLabel(c)}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] sm:text-xs font-medium text-gray-700 mb-0.5">Billing Month</label>
+                <input
+                  type="month"
+                  value={bulkMonth}
+                  onChange={(e) => setBulkMonth(e.target.value)}
+                  className="w-full px-2.5 py-1.5 text-[11px] sm:text-xs border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                />
+              </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 sm:w-auto sm:min-w-[420px]">
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={generatorBill.dieselLitres}
-                onChange={(e) =>
-                  setGeneratorBill((prev) => ({ ...prev, dieselLitres: e.target.value, month: bulkMonth }))
-                }
-                disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
-                placeholder="Diesel litres"
-                className="w-full rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] sm:text-xs focus:border-amber-500 focus:ring-2 focus:ring-amber-500 disabled:bg-gray-100"
-              />
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={generatorBill.perLitreAmount}
-                onChange={(e) =>
-                  setGeneratorBill((prev) => ({ ...prev, perLitreAmount: e.target.value, month: bulkMonth }))
-                }
-                disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
-                placeholder="₹ per litre"
-                className="w-full rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] sm:text-xs focus:border-amber-500 focus:ring-2 focus:ring-amber-500 disabled:bg-gray-100"
-              />
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={handleSaveGeneratorBill}
-                disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
-                className={`rounded-md px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap ${
-                  bulkMonth && filters.hostel && !loadingGeneratorBill && !savingGeneratorBill
-                    ? 'bg-amber-600 text-white hover:bg-amber-700'
-                    : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                }`}
+                onClick={handleSaveBulkBills}
+                disabled={isSavingBulk || !canManageBills || syncingAll}
+                className={`px-3 py-1.5 text-[11px] sm:text-xs rounded-md transition-colors whitespace-nowrap ${canManageBills && !isSavingBulk && !syncingAll
+                  ? 'bg-green-600 text-white hover:bg-green-700'
+                  : 'bg-gray-400 text-gray-200 cursor-not-allowed'
+                  }`}
+                title={!canManageBills ? 'You need full access to manage electricity bills' : 'Save all edited bills'}
               >
-                {savingGeneratorBill ? 'Saving...' : 'Save Generator'}
+                {!canManageBills ? <LockClosedIcon className="w-4 h-4" /> : (isSavingBulk ? 'Saving...' : 'Save All Bills')}
+              </button>
+              <button
+                type="button"
+                onClick={handleSyncAllBillDemands}
+                disabled={syncingAll || !!syncingRoomId || !canManageBills || !bulkMonth || !savedFeeHead.id}
+                className={`px-3 py-1.5 text-[11px] sm:text-xs rounded-md transition-colors whitespace-nowrap ${canManageBills && bulkMonth && savedFeeHead.id && !syncingAll && !syncingRoomId
+                  ? 'bg-blue-600 text-white hover:bg-blue-700'
+                  : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                  }`}
+                title={
+                  !bulkMonth
+                    ? 'Select a billing month first'
+                    : !savedFeeHead.id
+                      ? 'Save an electricity fee head in Settings first'
+                      : !canManageBills
+                        ? 'You need full access'
+                        : 'Sync fee demands for all billed rooms this month'
+                }
+              >
+                {syncingAll ? 'Syncing All…' : 'Sync All'}
+              </button>
+              <button
+                type="button"
+                onClick={handleClearMonthBills}
+                disabled={isClearingMonth || !canManageBills || !bulkMonth || syncingAll}
+                className={`px-3 py-1.5 text-[11px] sm:text-xs rounded-md transition-colors whitespace-nowrap ${canManageBills && bulkMonth && !isClearingMonth && !syncingAll
+                  ? 'bg-red-600 text-white hover:bg-red-700'
+                  : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                  }`}
+                title={!bulkMonth ? 'Select a month first' : !canManageBills ? 'You need full access' : `Delete bills for selected month${filters.hostel || filters.category ? ' (filtered rooms only)' : ''}`}
+              >
+                {isClearingMonth ? 'Removing...' : 'Remove Month'}
+              </button>
+            </div>
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 sm:p-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-amber-800">
+                    Generator Bill (Hostel)
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-amber-700">
+                    Diesel litres × ₹/litre = hostel total, shared by attendance (same rules as electricity).
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 sm:w-auto sm:min-w-[420px]">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={generatorBill.dieselLitres}
+                    onChange={(e) =>
+                      setGeneratorBill((prev) => ({ ...prev, dieselLitres: e.target.value, month: bulkMonth }))
+                    }
+                    disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
+                    placeholder="Diesel litres"
+                    className="w-full rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] sm:text-xs focus:border-amber-500 focus:ring-2 focus:ring-amber-500 disabled:bg-gray-100"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={generatorBill.perLitreAmount}
+                    onChange={(e) =>
+                      setGeneratorBill((prev) => ({ ...prev, perLitreAmount: e.target.value, month: bulkMonth }))
+                    }
+                    disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
+                    placeholder="₹ per litre"
+                    className="w-full rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] sm:text-xs focus:border-amber-500 focus:ring-2 focus:ring-amber-500 disabled:bg-gray-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveGeneratorBill}
+                    disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
+                    className={`rounded-md px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap ${bulkMonth && filters.hostel && !loadingGeneratorBill && !savingGeneratorBill
+                      ? 'bg-amber-600 text-white hover:bg-amber-700'
+                      : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                      }`}
+                  >
+                    {savingGeneratorBill ? 'Saving...' : 'Save Generator'}
+                  </button>
+                </div>
+              </div>
+              <p className="mt-2 text-[11px] sm:text-xs text-amber-800">
+                {loadingGeneratorBill
+                  ? 'Loading saved amount...'
+                  : !filters.hostel
+                    ? 'Select a hostel to manage that hostel\'s generator bill.'
+                    : bulkMonth
+                      ? `Saved total for ${bulkMonth}: ₹${Number(generatorBill.savedAmount || 0).toFixed(2)} (split across hostel eligible students)`
+                      : 'Select a billing month to manage the generator bill.'}
+              </p>
+            </div>
+          </div>
+
+          {/* Mobile Summary */}
+          <div className="sm:hidden bg-white rounded-lg shadow-sm p-3 mb-4">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <p className="text-xs text-gray-600">Total Rooms</p>
+                <p className="text-lg font-semibold text-gray-900">{rooms.length}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-600">Filtered</p>
+                <p className="text-lg font-semibold text-green-600">
+                  {bulkBillData.filter(bill => {
+                    if (filters.hostel && bill.hostel !== filters.hostel) return false;
+                    if (filters.category && bill.category !== filters.category) return false;
+                    return true;
+                  }).length}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-600">Edited</p>
+                <p className="text-lg font-semibold text-blue-600">
+                  {bulkBillData.filter(bill => bill.isEdited).length}
+                </p>
+              </div>
+            </div>
+
+            {/* Quick Actions */}
+            <div className="flex gap-2">
+              <button
+                onClick={() => setBulkMonth(new Date().toISOString().slice(0, 7))}
+                className="flex-1 py-2 px-3 bg-blue-100 text-blue-700 rounded-lg text-xs font-medium hover:bg-blue-200 transition-colors"
+              >
+                📅 This Month
               </button>
             </div>
           </div>
-          <p className="mt-2 text-[11px] sm:text-xs text-amber-800">
-            {loadingGeneratorBill
-              ? 'Loading saved amount...'
-              : !filters.hostel
-                ? 'Select a hostel to manage that hostel\'s generator bill.'
-                : bulkMonth
-                ? `Saved total for ${bulkMonth}: ₹${Number(generatorBill.savedAmount || 0).toFixed(2)} (split across hostel eligible students)`
-                : 'Select a billing month to manage the generator bill.'}
-          </p>
-        </div>
-      </div>
 
-      {/* Mobile Summary */}
-      <div className="sm:hidden bg-white rounded-lg shadow-sm p-3 mb-4">
-        <div className="flex items-center justify-between mb-3">
-          <div>
-            <p className="text-xs text-gray-600">Total Rooms</p>
-            <p className="text-lg font-semibold text-gray-900">{rooms.length}</p>
-          </div>
-          <div>
-            <p className="text-xs text-gray-600">Filtered</p>
-            <p className="text-lg font-semibold text-green-600">
-              {bulkBillData.filter(bill => {
+          {/* Mobile Card View */}
+          <div className="sm:hidden space-y-4">
+            {bulkBillData
+              .filter(bill => {
                 if (filters.hostel && bill.hostel !== filters.hostel) return false;
                 if (filters.category && bill.category !== filters.category) return false;
                 return true;
-              }).length}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs text-gray-600">Edited</p>
-            <p className="text-lg font-semibold text-blue-600">
-              {bulkBillData.filter(bill => bill.isEdited).length}
-            </p>
-          </div>
-        </div>
+              })
+              .map(bill => {
+                const room = rooms.find(r => r._id === bill.roomId);
+                const existingBill = bulkMonth ? room?.electricityBills.find(b => b.month === bulkMonth) : null;
+                const isAlreadyBilled = !!existingBill;
+                const isDualMeter = room?.meterType === 'dual' || bill.meterType === 'dual';
 
-        {/* Quick Actions */}
-        <div className="flex gap-2">
-          <button
-            onClick={() => setBulkMonth(new Date().toISOString().slice(0, 7))}
-            className="flex-1 py-2 px-3 bg-blue-100 text-blue-700 rounded-lg text-xs font-medium hover:bg-blue-200 transition-colors"
-          >
-            📅 This Month
-          </button>
-        </div>
-      </div>
+                let startUnits, endUnits, rate, consumption, total, isValid;
+                let meter1StartUnits, meter1EndUnits, meter2StartUnits, meter2EndUnits;
+                let meter1Consumption, meter2Consumption;
 
-      {/* Mobile Card View */}
-      <div className="sm:hidden space-y-4">
-        {bulkBillData
-          .filter(bill => {
-            if (filters.hostel && bill.hostel !== filters.hostel) return false;
-            if (filters.category && bill.category !== filters.category) return false;
-            return true;
-          })
-          .map(bill => {
-            const room = rooms.find(r => r._id === bill.roomId);
-            const existingBill = bulkMonth ? room?.electricityBills.find(b => b.month === bulkMonth) : null;
-            const isAlreadyBilled = !!existingBill;
-            const isDualMeter = room?.meterType === 'dual' || bill.meterType === 'dual';
-
-            let startUnits, endUnits, rate, consumption, total, isValid;
-            let meter1StartUnits, meter1EndUnits, meter2StartUnits, meter2EndUnits;
-            let meter1Consumption, meter2Consumption;
-
-            if (isAlreadyBilled && !editingBills.has(bill.roomId)) {
-              // Show existing bill values when not editing
-              if (isDualMeter && existingBill.meter1StartUnits !== undefined) {
-                meter1StartUnits = existingBill.meter1StartUnits;
-                meter1EndUnits = existingBill.meter1EndUnits;
-                meter2StartUnits = existingBill.meter2StartUnits;
-                meter2EndUnits = existingBill.meter2EndUnits;
-                meter1Consumption = existingBill.meter1Consumption || 0;
-                meter2Consumption = existingBill.meter2Consumption || 0;
-                consumption = existingBill.consumption;
-              } else {
-                startUnits = existingBill.startUnits;
-                endUnits = existingBill.endUnits;
-                consumption = existingBill.consumption;
-              }
-              rate = existingBill.rate;
-              total = existingBill.total;
-              isValid = true;
-            } else {
-              // Use bulk bill data for new bills or when editing
-              rate = Number(bill.rate) || Number(bulkRate) || 5;
-
-              if (isDualMeter) {
-                meter1StartUnits = Number(bill.meter1StartUnits) || 0;
-                meter1EndUnits = Number(bill.meter1EndUnits) || 0;
-                meter2StartUnits = Number(bill.meter2StartUnits) || 0;
-                meter2EndUnits = Number(bill.meter2EndUnits) || 0;
-
-                const m1Valid = meter1EndUnits >= meter1StartUnits;
-                const m2Valid = meter2EndUnits >= meter2StartUnits;
-                isValid = m1Valid && m2Valid;
-
-                if (isValid) {
-                  meter1Consumption = meter1EndUnits - meter1StartUnits;
-                  meter2Consumption = meter2EndUnits - meter2StartUnits;
-                  consumption = meter1Consumption + meter2Consumption;
-                  total = consumption * rate;
-                } else {
-                  meter1Consumption = 0;
-                  meter2Consumption = 0;
-                  consumption = 0;
-                  total = 0;
-                }
-              } else {
-                startUnits = Number(bill.startUnits) || 0;
-                endUnits = Number(bill.endUnits) || 0;
-
-                isValid = endUnits >= startUnits;
-
-                if (isValid) {
-                  consumption = endUnits - startUnits;
-                  total = consumption * rate;
-                } else {
-                  consumption = 0;
-                  total = 0;
-                }
-              }
-            }
-
-            return (
-              <div
-                key={bill.roomId}
-                className={`bg-white rounded-lg border-2 p-3 shadow-sm transition-all duration-200 ${isAlreadyBilled
-                  ? 'border-green-300 bg-green-50 shadow-green-100'
-                  : bill.isEdited
-                    ? 'border-blue-300 bg-blue-50 shadow-blue-100'
-                    : 'border-gray-200 hover:border-gray-300'
-                  }`}
-              >
-                {/* Card Header */}
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center shadow-sm">
-                      <BuildingOfficeIcon className="w-4 h-4 text-green-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold text-gray-900 text-base">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenRoomOccupants(bill.roomId)}
-                          className="text-left hover:text-blue-700 hover:underline"
-                          title="View live active students"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span>Room {bill.roomNumber}</span>
-                            {isAlreadyBilled && !editingBills.has(bill.roomId) && (
-                              <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-green-600 text-white text-[10px] font-bold">
-                                ✓
-                              </span>
-                            )}
-                          </div>
-                          {getRoomHostelCategoryText(bill) ? (
-                            <div className="text-xs text-gray-500 mt-0.5">
-                              {getRoomHostelCategoryText(bill)}
-                            </div>
-                          ) : null}
-                        </button>
-                      </h3>
-                    </div>
-                  </div>
-                  {editingBills.has(bill.roomId) && (
-                    <span className="px-2 py-1 text-xs text-white bg-orange-600 rounded-full font-medium shadow-sm">
-                      ✏️ Editing
-                    </span>
-                  )}
-                  {bill.isEdited && !isAlreadyBilled && !editingBills.has(bill.roomId) && (
-                    <span className="px-2 py-1 text-xs text-white bg-blue-600 rounded-full font-medium shadow-sm">
-                      ✏️ Edited
-                    </span>
-                  )}
-                </div>
-
-                {/* Card Content */}
-                <div className="space-y-3">
-                  {isDualMeter ? (
-                    <>
-                      {/* Dual Meter Mode */}
-                      <div className="bg-blue-50 border border-blue-200 rounded-lg p-2 mb-2">
-                        <p className="text-xs font-semibold text-blue-800">⚡ Dual Meter Mode</p>
-                      </div>
-                      
-                      {/* Meter 1 */}
-                      <div className="border-l-4 border-blue-500 pl-3 space-y-2">
-                        <p className="text-xs font-semibold text-gray-700">Meter 1</p>
-                        <div>
-                          <label className="block text-xs font-medium text-gray-700 mb-1">Start Units</label>
-                          <input
-                            type="number"
-                            value={editingBills.has(bill.roomId) ? bill.meter1StartUnits : (isAlreadyBilled ? meter1StartUnits : bill.meter1StartUnits)}
-                            onChange={(e) => handleBulkBillChange(bill.roomId, 'meter1StartUnits', e.target.value)}
-                            disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                            className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${
-                              isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                ? 'bg-gray-100 text-gray-500 cursor-not-allowed' 
-                                : 'border-gray-300'
-                            }`}
-                            placeholder="Enter start units"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-gray-700 mb-1">End Units</label>
-                          <input
-                            type="number"
-                            placeholder="Enter new reading"
-                            value={editingBills.has(bill.roomId) ? bill.meter1EndUnits : (isAlreadyBilled ? meter1EndUnits : bill.meter1EndUnits)}
-                            onChange={(e) => handleBulkBillChange(bill.roomId, 'meter1EndUnits', e.target.value)}
-                            disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                            className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${
-                              !isValid && !isAlreadyBilled ? 'border-red-500 bg-red-50' : 
-                              isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
-                                : 'border-gray-300'
-                            }`}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Meter 2 */}
-                      <div className="border-l-4 border-green-500 pl-3 space-y-2">
-                        <p className="text-xs font-semibold text-gray-700">Meter 2</p>
-                        <div>
-                          <label className="block text-xs font-medium text-gray-700 mb-1">Start Units</label>
-                          <input
-                            type="number"
-                            value={editingBills.has(bill.roomId) ? bill.meter2StartUnits : (isAlreadyBilled ? meter2StartUnits : bill.meter2StartUnits)}
-                            onChange={(e) => handleBulkBillChange(bill.roomId, 'meter2StartUnits', e.target.value)}
-                            disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                            className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${
-                              isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                ? 'bg-gray-100 text-gray-500 cursor-not-allowed' 
-                                : 'border-gray-300'
-                            }`}
-                            placeholder="Enter start units"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-medium text-gray-700 mb-1">End Units</label>
-                          <input
-                            type="number"
-                            placeholder="Enter new reading"
-                            value={editingBills.has(bill.roomId) ? bill.meter2EndUnits : (isAlreadyBilled ? meter2EndUnits : bill.meter2EndUnits)}
-                            onChange={(e) => handleBulkBillChange(bill.roomId, 'meter2EndUnits', e.target.value)}
-                            disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                            className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${
-                              !isValid && !isAlreadyBilled ? 'border-red-500 bg-red-50' : 
-                              isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
-                                : 'border-gray-300'
-                            }`}
-                          />
-                        </div>
-                      </div>
-                      
-                      {!isValid && !isAlreadyBilled && (
-                        <p className="text-xs text-red-600">End units must be greater than or equal to start units for both meters</p>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {/* Single Meter Mode */}
-                      <div className="flex items-center gap-3">
-                        <label className="block text-xs font-medium text-gray-700 whitespace-nowrap">
-                          Start
-                        </label>
-                        <input
-                          type="number"
-                          value={editingBills.has(bill.roomId) ? bill.startUnits : (isAlreadyBilled ? startUnits : bill.startUnits)}
-                          onChange={(e) => handleBulkBillChange(bill.roomId, 'startUnits', e.target.value)}
-                          disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                          className={`flex-1 px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${
-                            isAlreadyBilled && !editingBills.has(bill.roomId) 
-                              ? 'bg-gray-100 text-gray-500 cursor-not-allowed' 
-                              : 'border-gray-300'
-                          }`}
-                          placeholder="Enter start units"
-                        />
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <label className="block text-xs font-medium text-gray-700 whitespace-nowrap">
-                          End
-                        </label>
-                        <input
-                          type="number"
-                          placeholder="Enter new reading"
-                          value={editingBills.has(bill.roomId) ? bill.endUnits : (isAlreadyBilled ? endUnits : bill.endUnits)}
-                          onChange={(e) => handleBulkBillChange(bill.roomId, 'endUnits', e.target.value)}
-                          disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                          className={`flex-1 px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${
-                            !isValid && !isAlreadyBilled ? 'border-red-500 bg-red-50' : 
-                            isAlreadyBilled && !editingBills.has(bill.roomId) 
-                              ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
-                              : 'border-gray-300'
-                          }`}
-                        />
-                      </div>
-                      {!isValid && !isAlreadyBilled && (
-                        <p className="text-xs text-red-600 mt-1">
-                          End units must be greater than start units
-                        </p>
-                      )}
-                    </>
-                  )}
-
-                  {/* Rate */}
-                  <div>
-                    <label className="block text-xs font-medium text-gray-700 mb-1">Rate per Unit</label>
-                    <input
-                      type="number"
-                      placeholder={bulkRate || 'Default rate'}
-                      value={editingBills.has(bill.roomId) ? bill.rate : (isAlreadyBilled ? rate : bill.rate)}
-                      onChange={(e) => handleBulkBillChange(bill.roomId, 'rate', e.target.value)}
-                      disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                      className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${
-                        isAlreadyBilled && !editingBills.has(bill.roomId) 
-                          ? 'bg-gray-100 text-gray-500 cursor-not-allowed' 
-                          : 'border-gray-300'
-                      }`}
-                    />
-                  </div>
-
-                  {/* Summary */}
-                  <div className="bg-gray-50 rounded-lg p-3 border border-gray-200">
-                    <div className="grid grid-cols-2 gap-3 mb-3">
-                      <div className="text-center">
-                        <p className="text-xs text-gray-600 mb-1">Consumption</p>
-                        <p className={`text-sm font-semibold ${!isValid && !isAlreadyBilled ? 'text-red-500' : 'text-gray-900'}`}>
-                          {isValid ? consumption : 'Invalid'}
-                        </p>
-                      </div>
-                      <div className="text-center">
-                        <p className="text-xs text-gray-600 mb-1">Total Amount</p>
-                        <p className={`text-sm font-semibold ${!isValid && !isAlreadyBilled ? 'text-red-500' : 'text-green-600'}`}>
-                          ₹{isValid ? total.toFixed(2) : '0.00'}
-                        </p>
-                        {isValid && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenRoomOccupants(bill.roomId, total)}
-                            className="mt-1 text-[10px] text-blue-600 hover:text-blue-800 hover:underline font-medium"
-                            title="Preview student bill shares"
-                          >
-                            Preview Shares
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Action Buttons for Mobile */}
-                    <div className="flex gap-2">
-                      {isAlreadyBilled && !editingBills.has(bill.roomId) ? (
-                        <>
-                          <button
-                            onClick={() => handleEditBill(bill.roomId)}
-                            disabled={!canManageBills}
-                            className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200 ${canManageBills
-                              ? 'bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800 shadow-sm'
-                              : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                              }`}
-                          >
-                            Edit Bill
-                          </button>
-                          <button
-                            onClick={() => handleSyncBillDemands(bill.roomId)}
-                            disabled={!canManageBills || syncingRoomId === bill.roomId || !savedFeeHead.id}
-                            className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200 ${
-                              canManageBills && syncingRoomId !== bill.roomId && savedFeeHead.id
-                                ? 'bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800 shadow-sm'
-                                : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                            }`}
-                            title={
-                              !savedFeeHead.id
-                                ? 'Save a fee head in Settings first'
-                                : 'Create missing fee demands in Fees DB'
-                            }
-                          >
-                            {syncingRoomId === bill.roomId ? 'Syncing…' : 'Sync Demands'}
-                          </button>
-                        </>
-                      ) : editingBills.has(bill.roomId) ? (
-                        // Save and Cancel buttons when editing
-                        <>
-                          <button
-                            onClick={() => handleSaveEditedBill(bill.roomId)}
-                            disabled={savingRoomId === bill.roomId || !canManageBills || !isValid}
-                            className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200 ${canManageBills && savingRoomId !== bill.roomId && isValid
-                              ? 'bg-green-600 text-white hover:bg-green-700 active:bg-green-800 shadow-sm'
-                              : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                              }`}
-                          >
-                            {savingRoomId === bill.roomId ? (
-                              <div className="flex items-center justify-center gap-2">
-                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                <span>Saving...</span>
-                              </div>
-                            ) : (isValid ? '💾 Save Changes' : '❌ Invalid Data')}
-                          </button>
-                          <button
-                            onClick={() => handleCancelEdit(bill.roomId)}
-                            disabled={savingRoomId === bill.roomId}
-                            className="flex-1 py-2 px-3 rounded-lg text-sm font-medium bg-gray-600 text-white hover:bg-gray-700 active:bg-gray-800 shadow-sm transition-all duration-200 disabled:opacity-50"
-                          >
-                            ❌ Cancel
-                          </button>
-                        </>
-                      ) : (
-                        // Save button for new bills
-                        <button
-                          onClick={() => handleSaveSingleBill(bill.roomId, isDualMeter ? {
-                            month: bulkMonth,
-                            meter1StartUnits: Number(bill.meter1StartUnits) || 0,
-                            meter1EndUnits: Number(bill.meter1EndUnits) || 0,
-                            meter2StartUnits: Number(bill.meter2StartUnits) || 0,
-                            meter2EndUnits: Number(bill.meter2EndUnits) || 0,
-                            rate: bill.rate !== '' ? Number(bill.rate) : Number(bulkRate) || 5
-                          } : {
-                            month: bulkMonth,
-                            startUnits: Number(bill.startUnits) || 0,
-                            endUnits: Number(bill.endUnits) || 0,
-                            rate: bill.rate !== '' ? Number(bill.rate) : Number(bulkRate) || 5
-                          })}
-                          disabled={savingRoomId === bill.roomId || !canManageBills || !isValid}
-                          className={`w-full py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200 ${canManageBills && savingRoomId !== bill.roomId && isValid
-                            ? 'bg-green-600 text-white hover:bg-green-700 active:bg-green-800 shadow-sm'
-                            : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                            }`}
-                        >
-                          {savingRoomId === bill.roomId ? (
-                            <div className="flex items-center justify-center gap-2">
-                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                              <span>Saving...</span>
-                            </div>
-                          ) : (isValid ? '💾 Save This Bill' : '❌ Invalid Data')}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-      </div>
-
-      {/* Desktop Table View */}
-      <div className="hidden sm:block bg-white rounded-lg shadow-sm p-3 text-xs">
-        {/* Billing Table */}
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 text-xs">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Room</th>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Meter Readings</th>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider"></th>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider"></th>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider"></th>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Rate</th>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Consumption</th>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Total</th>
-                <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {bulkBillData
-                .filter(bill => {
-                  if (filters.hostel && bill.hostel !== filters.hostel) return false;
-                  if (filters.category && bill.category !== filters.category) return false;
-                  return true;
-                })
-                .map(bill => {
-                  const room = rooms.find(r => r._id === bill.roomId);
-                  const existingBill = bulkMonth ? room?.electricityBills.find(b => b.month === bulkMonth) : null;
-                  const isAlreadyBilled = !!existingBill;
-                  const isDualMeter = room?.meterType === 'dual' || bill.meterType === 'dual';
-
-                  let startUnits, endUnits, rate, consumption, total, isValid;
-                  let meter1StartUnits, meter1EndUnits, meter2StartUnits, meter2EndUnits;
-                  let meter1Consumption, meter2Consumption;
-
-                  if (isAlreadyBilled && !editingBills.has(bill.roomId)) {
-                    // Show existing bill values when not editing
-                    if (isDualMeter && existingBill.meter1StartUnits !== undefined) {
-                      meter1StartUnits = existingBill.meter1StartUnits;
-                      meter1EndUnits = existingBill.meter1EndUnits;
-                      meter2StartUnits = existingBill.meter2StartUnits;
-                      meter2EndUnits = existingBill.meter2EndUnits;
-                      meter1Consumption = existingBill.meter1Consumption || 0;
-                      meter2Consumption = existingBill.meter2Consumption || 0;
-                      consumption = existingBill.consumption;
-                    } else {
-                      startUnits = existingBill.startUnits;
-                      endUnits = existingBill.endUnits;
-                      consumption = existingBill.consumption;
-                    }
-                    rate = existingBill.rate;
-                    total = existingBill.total;
-                    isValid = true;
+                if (isAlreadyBilled && !editingBills.has(bill.roomId)) {
+                  // Show existing bill values when not editing
+                  if (isDualMeter && existingBill.meter1StartUnits !== undefined) {
+                    meter1StartUnits = existingBill.meter1StartUnits;
+                    meter1EndUnits = existingBill.meter1EndUnits;
+                    meter2StartUnits = existingBill.meter2StartUnits;
+                    meter2EndUnits = existingBill.meter2EndUnits;
+                    meter1Consumption = existingBill.meter1Consumption || 0;
+                    meter2Consumption = existingBill.meter2Consumption || 0;
+                    consumption = existingBill.consumption;
                   } else {
-                    // Use bulk bill data for new bills or when editing
-                    rate = Number(bill.rate) || Number(bulkRate) || 5;
+                    startUnits = existingBill.startUnits;
+                    endUnits = existingBill.endUnits;
+                    consumption = existingBill.consumption;
+                  }
+                  rate = existingBill.rate;
+                  total = existingBill.total;
+                  isValid = true;
+                } else {
+                  // Use bulk bill data for new bills or when editing
+                  rate = Number(bill.rate) || Number(bulkRate) || 5;
 
-                    if (isDualMeter) {
-                      meter1StartUnits = Number(bill.meter1StartUnits) || 0;
-                      meter1EndUnits = Number(bill.meter1EndUnits) || 0;
-                      meter2StartUnits = Number(bill.meter2StartUnits) || 0;
-                      meter2EndUnits = Number(bill.meter2EndUnits) || 0;
+                  if (isDualMeter) {
+                    meter1StartUnits = Number(bill.meter1StartUnits) || 0;
+                    meter1EndUnits = Number(bill.meter1EndUnits) || 0;
+                    meter2StartUnits = Number(bill.meter2StartUnits) || 0;
+                    meter2EndUnits = Number(bill.meter2EndUnits) || 0;
 
-                      const m1Valid = meter1EndUnits >= meter1StartUnits;
-                      const m2Valid = meter2EndUnits >= meter2StartUnits;
-                      isValid = m1Valid && m2Valid;
+                    const m1Valid = meter1EndUnits >= meter1StartUnits;
+                    const m2Valid = meter2EndUnits >= meter2StartUnits;
+                    isValid = m1Valid && m2Valid;
 
-                      if (isValid) {
-                        meter1Consumption = meter1EndUnits - meter1StartUnits;
-                        meter2Consumption = meter2EndUnits - meter2StartUnits;
-                        consumption = meter1Consumption + meter2Consumption;
-                        total = consumption * rate;
-                      } else {
-                        meter1Consumption = 0;
-                        meter2Consumption = 0;
-                        consumption = 0;
-                        total = 0;
-                      }
+                    if (isValid) {
+                      meter1Consumption = meter1EndUnits - meter1StartUnits;
+                      meter2Consumption = meter2EndUnits - meter2StartUnits;
+                      consumption = meter1Consumption + meter2Consumption;
+                      total = consumption * rate;
                     } else {
-                      startUnits = Number(bill.startUnits) || 0;
-                      endUnits = Number(bill.endUnits) || 0;
+                      meter1Consumption = 0;
+                      meter2Consumption = 0;
+                      consumption = 0;
+                      total = 0;
+                    }
+                  } else {
+                    startUnits = Number(bill.startUnits) || 0;
+                    endUnits = Number(bill.endUnits) || 0;
 
-                      isValid = endUnits >= startUnits;
+                    isValid = endUnits >= startUnits;
 
-                      if (isValid) {
-                        consumption = endUnits - startUnits;
-                        total = consumption * rate;
-                      } else {
-                        consumption = 0;
-                        total = 0;
-                      }
+                    if (isValid) {
+                      consumption = endUnits - startUnits;
+                      total = consumption * rate;
+                    } else {
+                      consumption = 0;
+                      total = 0;
                     }
                   }
+                }
 
-                  return (
-                    <tr key={bill.roomId} className={`${
-                      isAlreadyBilled && !editingBills.has(bill.roomId) ? 'bg-green-100' : 
-                      editingBills.has(bill.roomId) ? 'bg-orange-50' :
-                      bill.isEdited ? 'bg-blue-50' : ''
-                    }`}>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenRoomOccupants(bill.roomId)}
-                          className="text-left font-medium text-gray-900 hover:text-blue-700 hover:underline"
-                          title="View live active students"
-                        >
-                          Room {bill.roomNumber}
-                          {getRoomHostelCategoryText(bill) ? (
-                            <span className="ml-1.5 text-xs font-normal text-gray-500">
-                              · {getRoomHostelCategoryText(bill)}
-                            </span>
-                          ) : null}
-                        </button>
-                        <div className="flex items-center gap-2 mt-1">
-                          {isDualMeter && (
-                            <span className="px-2 py-0.5 text-xs text-white bg-blue-600 rounded-full">Dual</span>
-                          )}
-                          {isAlreadyBilled && !editingBills.has(bill.roomId) && (
-                            <span className="px-2 py-0.5 text-xs text-white bg-green-600 rounded-full">Billed</span>
-                          )}
-                          {editingBills.has(bill.roomId) && (
-                            <span className="px-2 py-0.5 text-xs text-white bg-orange-600 rounded-full">Editing</span>
-                          )}
+                return (
+                  <div
+                    key={bill.roomId}
+                    className={`bg-white rounded-lg border-2 p-3 shadow-sm transition-all duration-200 ${isAlreadyBilled
+                      ? 'border-green-300 bg-green-50 shadow-green-100'
+                      : bill.isEdited
+                        ? 'border-blue-300 bg-blue-50 shadow-blue-100'
+                        : 'border-gray-200 hover:border-gray-300'
+                      }`}
+                  >
+                    {/* Card Header */}
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center shadow-sm">
+                          <BuildingOfficeIcon className="w-4 h-4 text-green-600" />
                         </div>
-                      </td>
+                        <div>
+                          <h3 className="font-semibold text-gray-900 text-base">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenRoomOccupants(bill.roomId)}
+                              className="text-left hover:text-blue-700 hover:underline"
+                              title="View live active students"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span>Room {bill.roomNumber}</span>
+                                {isAlreadyBilled && !editingBills.has(bill.roomId) && (
+                                  <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-green-600 text-white text-[10px] font-bold">
+                                    ✓
+                                  </span>
+                                )}
+                              </div>
+                              {getRoomHostelCategoryText(bill) ? (
+                                <div className="text-xs text-gray-500 mt-0.5">
+                                  {getRoomHostelCategoryText(bill)}
+                                </div>
+                              ) : null}
+                            </button>
+                          </h3>
+                        </div>
+                      </div>
+                      {editingBills.has(bill.roomId) && (
+                        <span className="px-2 py-1 text-xs text-white bg-orange-600 rounded-full font-medium shadow-sm">
+                          ✏️ Editing
+                        </span>
+                      )}
+                      {bill.isEdited && !isAlreadyBilled && !editingBills.has(bill.roomId) && (
+                        <span className="px-2 py-1 text-xs text-white bg-blue-600 rounded-full font-medium shadow-sm">
+                          ✏️ Edited
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Card Content */}
+                    <div className="space-y-3">
                       {isDualMeter ? (
                         <>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                            <input
-                              type="number"
-                              value={editingBills.has(bill.roomId) ? bill.meter1StartUnits : (isAlreadyBilled ? meter1StartUnits : bill.meter1StartUnits)}
-                              onChange={(e) => handleBulkBillChange(bill.roomId, 'meter1StartUnits', e.target.value)}
-                              disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                              className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                                isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
+                          {/* Dual Meter Mode */}
+                          <div className="bg-blue-50 border border-blue-200 rounded-lg p-2 mb-2">
+                            <p className="text-xs font-semibold text-blue-800">⚡ Dual Meter Mode</p>
+                          </div>
+
+                          {/* Meter 1 */}
+                          <div className="border-l-4 border-blue-500 pl-3 space-y-2">
+                            <p className="text-xs font-semibold text-gray-700">Meter 1</p>
+                            <div>
+                              <label className="block text-xs font-medium text-gray-700 mb-1">Start Units</label>
+                              <input
+                                type="number"
+                                value={editingBills.has(bill.roomId) ? bill.meter1StartUnits : (isAlreadyBilled ? meter1StartUnits : bill.meter1StartUnits)}
+                                onChange={(e) => handleBulkBillChange(bill.roomId, 'meter1StartUnits', e.target.value)}
+                                disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${isAlreadyBilled && !editingBills.has(bill.roomId)
+                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
                                   : 'border-gray-300'
-                              }`}
-                              placeholder="M1 Start"
-                            />
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                            <input
-                              type="number"
-                              placeholder="M1 End"
-                              value={editingBills.has(bill.roomId) ? bill.meter1EndUnits : (isAlreadyBilled ? meter1EndUnits : bill.meter1EndUnits)}
-                              onChange={(e) => handleBulkBillChange(bill.roomId, 'meter1EndUnits', e.target.value)}
-                              disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                              className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                                !isValid && !isAlreadyBilled ? 'border-red-500' : 
-                                isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
+                                  }`}
+                                placeholder="Enter start units"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-gray-700 mb-1">End Units</label>
+                              <input
+                                type="number"
+                                placeholder="Enter new reading"
+                                value={editingBills.has(bill.roomId) ? bill.meter1EndUnits : (isAlreadyBilled ? meter1EndUnits : bill.meter1EndUnits)}
+                                onChange={(e) => handleBulkBillChange(bill.roomId, 'meter1EndUnits', e.target.value)}
+                                disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${!isValid && !isAlreadyBilled ? 'border-red-500 bg-red-50' :
+                                  isAlreadyBilled && !editingBills.has(bill.roomId)
+                                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                    : 'border-gray-300'
+                                  }`}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Meter 2 */}
+                          <div className="border-l-4 border-green-500 pl-3 space-y-2">
+                            <p className="text-xs font-semibold text-gray-700">Meter 2</p>
+                            <div>
+                              <label className="block text-xs font-medium text-gray-700 mb-1">Start Units</label>
+                              <input
+                                type="number"
+                                value={editingBills.has(bill.roomId) ? bill.meter2StartUnits : (isAlreadyBilled ? meter2StartUnits : bill.meter2StartUnits)}
+                                onChange={(e) => handleBulkBillChange(bill.roomId, 'meter2StartUnits', e.target.value)}
+                                disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${isAlreadyBilled && !editingBills.has(bill.roomId)
+                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
                                   : 'border-gray-300'
-                              }`}
-                            />
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                            <input
-                              type="number"
-                              value={editingBills.has(bill.roomId) ? bill.meter2StartUnits : (isAlreadyBilled ? meter2StartUnits : bill.meter2StartUnits)}
-                              onChange={(e) => handleBulkBillChange(bill.roomId, 'meter2StartUnits', e.target.value)}
-                              disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                              className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                                isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
-                                  : 'border-gray-300'
-                              }`}
-                              placeholder="M2 Start"
-                            />
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                            <input
-                              type="number"
-                              placeholder="M2 End"
-                              value={editingBills.has(bill.roomId) ? bill.meter2EndUnits : (isAlreadyBilled ? meter2EndUnits : bill.meter2EndUnits)}
-                              onChange={(e) => handleBulkBillChange(bill.roomId, 'meter2EndUnits', e.target.value)}
-                              disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                              className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                                !isValid && !isAlreadyBilled ? 'border-red-500' : 
-                                isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
-                                  : 'border-gray-300'
-                              }`}
-                            />
-                          </td>
+                                  }`}
+                                placeholder="Enter start units"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-gray-700 mb-1">End Units</label>
+                              <input
+                                type="number"
+                                placeholder="Enter new reading"
+                                value={editingBills.has(bill.roomId) ? bill.meter2EndUnits : (isAlreadyBilled ? meter2EndUnits : bill.meter2EndUnits)}
+                                onChange={(e) => handleBulkBillChange(bill.roomId, 'meter2EndUnits', e.target.value)}
+                                disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${!isValid && !isAlreadyBilled ? 'border-red-500 bg-red-50' :
+                                  isAlreadyBilled && !editingBills.has(bill.roomId)
+                                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                    : 'border-gray-300'
+                                  }`}
+                              />
+                            </div>
+                          </div>
+
+                          {!isValid && !isAlreadyBilled && (
+                            <p className="text-xs text-red-600">End units must be greater than or equal to start units for both meters</p>
+                          )}
                         </>
                       ) : (
                         <>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                          {/* Single Meter Mode */}
+                          <div className="flex items-center gap-3">
+                            <label className="block text-xs font-medium text-gray-700 whitespace-nowrap">
+                              Start
+                            </label>
                             <input
                               type="number"
                               value={editingBills.has(bill.roomId) ? bill.startUnits : (isAlreadyBilled ? startUnits : bill.startUnits)}
                               onChange={(e) => handleBulkBillChange(bill.roomId, 'startUnits', e.target.value)}
                               disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                              className={`w-24 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                                isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
-                                  : 'border-gray-300'
-                              }`}
-                              placeholder="Start"
+                              className={`flex-1 px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${isAlreadyBilled && !editingBills.has(bill.roomId)
+                                ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
+                                : 'border-gray-300'
+                                }`}
+                              placeholder="Enter start units"
                             />
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                          </div>
+
+                          <div className="flex items-center gap-3">
+                            <label className="block text-xs font-medium text-gray-700 whitespace-nowrap">
+                              End
+                            </label>
                             <input
                               type="number"
-                              placeholder="End"
+                              placeholder="Enter new reading"
                               value={editingBills.has(bill.roomId) ? bill.endUnits : (isAlreadyBilled ? endUnits : bill.endUnits)}
                               onChange={(e) => handleBulkBillChange(bill.roomId, 'endUnits', e.target.value)}
                               disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                              className={`w-24 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                                !isValid && !isAlreadyBilled ? 'border-red-500' : 
-                                isAlreadyBilled && !editingBills.has(bill.roomId) 
-                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
+                              className={`flex-1 px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${!isValid && !isAlreadyBilled ? 'border-red-500 bg-red-50' :
+                                isAlreadyBilled && !editingBills.has(bill.roomId)
+                                  ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
                                   : 'border-gray-300'
-                              }`}
+                                }`}
                             />
-                          </td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-400">-</td>
-                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-400">-</td>
+                          </div>
+                          {!isValid && !isAlreadyBilled && (
+                            <p className="text-xs text-red-600 mt-1">
+                              End units must be greater than start units
+                            </p>
+                          )}
                         </>
                       )}
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+
+                      {/* Rate */}
+                      <div>
+                        <label className="block text-xs font-medium text-gray-700 mb-1">Rate per Unit</label>
                         <input
                           type="number"
-                          placeholder={bulkRate || 'Default'}
+                          placeholder={bulkRate || 'Default rate'}
                           value={editingBills.has(bill.roomId) ? bill.rate : (isAlreadyBilled ? rate : bill.rate)}
                           onChange={(e) => handleBulkBillChange(bill.roomId, 'rate', e.target.value)}
                           disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
-                          className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${
-                            isAlreadyBilled && !editingBills.has(bill.roomId) 
-                              ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300' 
-                              : 'border-gray-300'
-                          }`}
+                          className={`w-full px-3 py-2 text-sm border rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500 transition-colors ${isAlreadyBilled && !editingBills.has(bill.roomId)
+                            ? 'bg-gray-100 text-gray-500 cursor-not-allowed'
+                            : 'border-gray-300'
+                            }`}
                         />
-                      </td>
-                      <td className={`px-6 py-4 whitespace-nowrap text-sm ${!isValid && !isAlreadyBilled ? 'text-red-500' : 'text-gray-900'}`}>
-                        {isValid ? consumption : 'Invalid'}
-                      </td>
-                      <td className={`px-6 py-4 whitespace-nowrap text-sm font-semibold ${!isValid && !isAlreadyBilled ? 'text-red-500' : 'text-green-600'}`}>
-                        ₹{isValid ? total.toFixed(2) : '0.00'}
-                        {isValid && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenRoomOccupants(bill.roomId, total)}
-                            className="block text-[10px] text-blue-600 hover:text-blue-800 hover:underline font-medium mt-0.5"
-                            title="Preview student bill shares"
-                          >
-                            Preview Shares
-                          </button>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        <div className="flex gap-1">
+                      </div>
+
+                      {/* Summary */}
+                      <div className="bg-gray-50 rounded-lg p-3 border border-gray-200">
+                        <div className="grid grid-cols-2 gap-3 mb-3">
+                          <div className="text-center">
+                            <p className="text-xs text-gray-600 mb-1">Consumption</p>
+                            <p className={`text-sm font-semibold ${!isValid && !isAlreadyBilled ? 'text-red-500' : 'text-gray-900'}`}>
+                              {isValid ? consumption : 'Invalid'}
+                            </p>
+                          </div>
+                          <div className="text-center">
+                            <p className="text-xs text-gray-600 mb-1">Total Amount</p>
+                            <p className={`text-sm font-semibold ${!isValid && !isAlreadyBilled ? 'text-red-500' : 'text-green-600'}`}>
+                              ₹{isValid ? total.toFixed(2) : '0.00'}
+                            </p>
+                            {isValid && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenRoomOccupants(bill.roomId, total)}
+                                className="mt-1 text-[10px] text-blue-600 hover:text-blue-800 hover:underline font-medium"
+                                title="Preview student bill shares"
+                              >
+                                Preview Shares
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Action Buttons for Mobile */}
+                        <div className="flex gap-2">
                           {isAlreadyBilled && !editingBills.has(bill.roomId) ? (
                             <>
                               <button
                                 onClick={() => handleEditBill(bill.roomId)}
                                 disabled={!canManageBills}
-                                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${canManageBills
-                                  ? 'bg-blue-600 text-white hover:bg-blue-700'
+                                className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200 ${canManageBills
+                                  ? 'bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800 shadow-sm'
                                   : 'bg-gray-300 text-gray-500 cursor-not-allowed'
                                   }`}
                               >
-                                Edit
+                                Edit Bill
                               </button>
                               <button
                                 onClick={() => handleSyncBillDemands(bill.roomId)}
                                 disabled={!canManageBills || syncingRoomId === bill.roomId || !savedFeeHead.id}
-                                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
-                                  canManageBills && syncingRoomId !== bill.roomId && savedFeeHead.id
-                                    ? 'bg-indigo-600 text-white hover:bg-indigo-700'
-                                    : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                                }`}
+                                className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200 ${canManageBills && syncingRoomId !== bill.roomId && savedFeeHead.id
+                                  ? 'bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800 shadow-sm'
+                                  : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                  }`}
                                 title={
                                   !savedFeeHead.id
                                     ? 'Save a fee head in Settings first'
                                     : 'Create missing fee demands in Fees DB'
                                 }
                               >
-                                {syncingRoomId === bill.roomId ? 'Syncing…' : 'Sync'}
+                                {syncingRoomId === bill.roomId ? 'Syncing…' : 'Sync Demands'}
                               </button>
                             </>
                           ) : editingBills.has(bill.roomId) ? (
@@ -2129,19 +1769,24 @@ useEffect(() => {
                               <button
                                 onClick={() => handleSaveEditedBill(bill.roomId)}
                                 disabled={savingRoomId === bill.roomId || !canManageBills || !isValid}
-                                className={`px-3 py-1 rounded text-xs font-medium transition-colors ${canManageBills && savingRoomId !== bill.roomId && isValid
-                                  ? 'bg-green-600 text-white hover:bg-green-700'
+                                className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200 ${canManageBills && savingRoomId !== bill.roomId && isValid
+                                  ? 'bg-green-600 text-white hover:bg-green-700 active:bg-green-800 shadow-sm'
                                   : 'bg-gray-300 text-gray-500 cursor-not-allowed'
                                   }`}
                               >
-                                {savingRoomId === bill.roomId ? 'Saving...' : 'Save'}
+                                {savingRoomId === bill.roomId ? (
+                                  <div className="flex items-center justify-center gap-2">
+                                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                                    <span>Saving...</span>
+                                  </div>
+                                ) : (isValid ? '💾 Save Changes' : '❌ Invalid Data')}
                               </button>
                               <button
                                 onClick={() => handleCancelEdit(bill.roomId)}
                                 disabled={savingRoomId === bill.roomId}
-                                className="px-3 py-1 rounded text-xs font-medium bg-gray-600 text-white hover:bg-gray-700 transition-colors disabled:opacity-50"
+                                className="flex-1 py-2 px-3 rounded-lg text-sm font-medium bg-gray-600 text-white hover:bg-gray-700 active:bg-gray-800 shadow-sm transition-all duration-200 disabled:opacity-50"
                               >
-                                Cancel
+                                ❌ Cancel
                               </button>
                             </>
                           ) : (
@@ -2161,23 +1806,356 @@ useEffect(() => {
                                 rate: bill.rate !== '' ? Number(bill.rate) : Number(bulkRate) || 5
                               })}
                               disabled={savingRoomId === bill.roomId || !canManageBills || !isValid}
-                              className={`px-3 py-1 rounded text-xs font-medium transition-colors ${canManageBills && savingRoomId !== bill.roomId && isValid
-                                ? 'bg-green-600 text-white hover:bg-green-700'
+                              className={`w-full py-2 px-3 rounded-lg text-sm font-medium transition-all duration-200 ${canManageBills && savingRoomId !== bill.roomId && isValid
+                                ? 'bg-green-600 text-white hover:bg-green-700 active:bg-green-800 shadow-sm'
                                 : 'bg-gray-300 text-gray-500 cursor-not-allowed'
                                 }`}
                             >
-                              {savingRoomId === bill.roomId ? 'Saving...' : 'Save'}
+                              {savingRoomId === bill.roomId ? (
+                                <div className="flex items-center justify-center gap-2">
+                                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                                  <span>Saving...</span>
+                                </div>
+                              ) : (isValid ? '💾 Save This Bill' : '❌ Invalid Data')}
                             </button>
                           )}
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden sm:block bg-white rounded-lg shadow-sm p-3 text-xs">
+            {/* Billing Table */}
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-gray-200 text-xs">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Room</th>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Meter Readings</th>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider"></th>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider"></th>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider"></th>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Rate</th>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Consumption</th>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Total</th>
+                    <th className="px-3 py-2 text-left text-[10px] font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {bulkBillData
+                    .filter(bill => {
+                      if (filters.hostel && bill.hostel !== filters.hostel) return false;
+                      if (filters.category && bill.category !== filters.category) return false;
+                      return true;
+                    })
+                    .map(bill => {
+                      const room = rooms.find(r => r._id === bill.roomId);
+                      const existingBill = bulkMonth ? room?.electricityBills.find(b => b.month === bulkMonth) : null;
+                      const isAlreadyBilled = !!existingBill;
+                      const isDualMeter = room?.meterType === 'dual' || bill.meterType === 'dual';
+
+                      let startUnits, endUnits, rate, consumption, total, isValid;
+                      let meter1StartUnits, meter1EndUnits, meter2StartUnits, meter2EndUnits;
+                      let meter1Consumption, meter2Consumption;
+
+                      if (isAlreadyBilled && !editingBills.has(bill.roomId)) {
+                        // Show existing bill values when not editing
+                        if (isDualMeter && existingBill.meter1StartUnits !== undefined) {
+                          meter1StartUnits = existingBill.meter1StartUnits;
+                          meter1EndUnits = existingBill.meter1EndUnits;
+                          meter2StartUnits = existingBill.meter2StartUnits;
+                          meter2EndUnits = existingBill.meter2EndUnits;
+                          meter1Consumption = existingBill.meter1Consumption || 0;
+                          meter2Consumption = existingBill.meter2Consumption || 0;
+                          consumption = existingBill.consumption;
+                        } else {
+                          startUnits = existingBill.startUnits;
+                          endUnits = existingBill.endUnits;
+                          consumption = existingBill.consumption;
+                        }
+                        rate = existingBill.rate;
+                        total = existingBill.total;
+                        isValid = true;
+                      } else {
+                        // Use bulk bill data for new bills or when editing
+                        rate = Number(bill.rate) || Number(bulkRate) || 5;
+
+                        if (isDualMeter) {
+                          meter1StartUnits = Number(bill.meter1StartUnits) || 0;
+                          meter1EndUnits = Number(bill.meter1EndUnits) || 0;
+                          meter2StartUnits = Number(bill.meter2StartUnits) || 0;
+                          meter2EndUnits = Number(bill.meter2EndUnits) || 0;
+
+                          const m1Valid = meter1EndUnits >= meter1StartUnits;
+                          const m2Valid = meter2EndUnits >= meter2StartUnits;
+                          isValid = m1Valid && m2Valid;
+
+                          if (isValid) {
+                            meter1Consumption = meter1EndUnits - meter1StartUnits;
+                            meter2Consumption = meter2EndUnits - meter2StartUnits;
+                            consumption = meter1Consumption + meter2Consumption;
+                            total = consumption * rate;
+                          } else {
+                            meter1Consumption = 0;
+                            meter2Consumption = 0;
+                            consumption = 0;
+                            total = 0;
+                          }
+                        } else {
+                          startUnits = Number(bill.startUnits) || 0;
+                          endUnits = Number(bill.endUnits) || 0;
+
+                          isValid = endUnits >= startUnits;
+
+                          if (isValid) {
+                            consumption = endUnits - startUnits;
+                            total = consumption * rate;
+                          } else {
+                            consumption = 0;
+                            total = 0;
+                          }
+                        }
+                      }
+
+                      return (
+                        <tr key={bill.roomId} className={`${isAlreadyBilled && !editingBills.has(bill.roomId) ? 'bg-green-100' :
+                          editingBills.has(bill.roomId) ? 'bg-orange-50' :
+                            bill.isEdited ? 'bg-blue-50' : ''
+                          }`}>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenRoomOccupants(bill.roomId)}
+                              className="text-left font-medium text-gray-900 hover:text-blue-700 hover:underline"
+                              title="View live active students"
+                            >
+                              Room {bill.roomNumber}
+                              {getRoomHostelCategoryText(bill) ? (
+                                <span className="ml-1.5 text-xs font-normal text-gray-500">
+                                  · {getRoomHostelCategoryText(bill)}
+                                </span>
+                              ) : null}
+                            </button>
+                            <div className="flex items-center gap-2 mt-1">
+                              {isDualMeter && (
+                                <span className="px-2 py-0.5 text-xs text-white bg-blue-600 rounded-full">Dual</span>
+                              )}
+                              {isAlreadyBilled && !editingBills.has(bill.roomId) && (
+                                <span className="px-2 py-0.5 text-xs text-white bg-green-600 rounded-full">Billed</span>
+                              )}
+                              {editingBills.has(bill.roomId) && (
+                                <span className="px-2 py-0.5 text-xs text-white bg-orange-600 rounded-full">Editing</span>
+                              )}
+                            </div>
+                          </td>
+                          {isDualMeter ? (
+                            <>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <input
+                                  type="number"
+                                  value={editingBills.has(bill.roomId) ? bill.meter1StartUnits : (isAlreadyBilled ? meter1StartUnits : bill.meter1StartUnits)}
+                                  onChange={(e) => handleBulkBillChange(bill.roomId, 'meter1StartUnits', e.target.value)}
+                                  disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                  className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${isAlreadyBilled && !editingBills.has(bill.roomId)
+                                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                    : 'border-gray-300'
+                                    }`}
+                                  placeholder="M1 Start"
+                                />
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <input
+                                  type="number"
+                                  placeholder="M1 End"
+                                  value={editingBills.has(bill.roomId) ? bill.meter1EndUnits : (isAlreadyBilled ? meter1EndUnits : bill.meter1EndUnits)}
+                                  onChange={(e) => handleBulkBillChange(bill.roomId, 'meter1EndUnits', e.target.value)}
+                                  disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                  className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${!isValid && !isAlreadyBilled ? 'border-red-500' :
+                                    isAlreadyBilled && !editingBills.has(bill.roomId)
+                                      ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                      : 'border-gray-300'
+                                    }`}
+                                />
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <input
+                                  type="number"
+                                  value={editingBills.has(bill.roomId) ? bill.meter2StartUnits : (isAlreadyBilled ? meter2StartUnits : bill.meter2StartUnits)}
+                                  onChange={(e) => handleBulkBillChange(bill.roomId, 'meter2StartUnits', e.target.value)}
+                                  disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                  className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${isAlreadyBilled && !editingBills.has(bill.roomId)
+                                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                    : 'border-gray-300'
+                                    }`}
+                                  placeholder="M2 Start"
+                                />
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <input
+                                  type="number"
+                                  placeholder="M2 End"
+                                  value={editingBills.has(bill.roomId) ? bill.meter2EndUnits : (isAlreadyBilled ? meter2EndUnits : bill.meter2EndUnits)}
+                                  onChange={(e) => handleBulkBillChange(bill.roomId, 'meter2EndUnits', e.target.value)}
+                                  disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                  className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${!isValid && !isAlreadyBilled ? 'border-red-500' :
+                                    isAlreadyBilled && !editingBills.has(bill.roomId)
+                                      ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                      : 'border-gray-300'
+                                    }`}
+                                />
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <input
+                                  type="number"
+                                  value={editingBills.has(bill.roomId) ? bill.startUnits : (isAlreadyBilled ? startUnits : bill.startUnits)}
+                                  onChange={(e) => handleBulkBillChange(bill.roomId, 'startUnits', e.target.value)}
+                                  disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                  className={`w-24 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${isAlreadyBilled && !editingBills.has(bill.roomId)
+                                    ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                    : 'border-gray-300'
+                                    }`}
+                                  placeholder="Start"
+                                />
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                                <input
+                                  type="number"
+                                  placeholder="End"
+                                  value={editingBills.has(bill.roomId) ? bill.endUnits : (isAlreadyBilled ? endUnits : bill.endUnits)}
+                                  onChange={(e) => handleBulkBillChange(bill.roomId, 'endUnits', e.target.value)}
+                                  disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                                  className={`w-24 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${!isValid && !isAlreadyBilled ? 'border-red-500' :
+                                    isAlreadyBilled && !editingBills.has(bill.roomId)
+                                      ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                      : 'border-gray-300'
+                                    }`}
+                                />
+                              </td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-400">-</td>
+                              <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-400">-</td>
+                            </>
+                          )}
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                            <input
+                              type="number"
+                              placeholder={bulkRate || 'Default'}
+                              value={editingBills.has(bill.roomId) ? bill.rate : (isAlreadyBilled ? rate : bill.rate)}
+                              onChange={(e) => handleBulkBillChange(bill.roomId, 'rate', e.target.value)}
+                              disabled={isAlreadyBilled && !editingBills.has(bill.roomId)}
+                              className={`w-20 p-1 border rounded focus:ring-2 focus:ring-green-500 focus:border-green-500 ${isAlreadyBilled && !editingBills.has(bill.roomId)
+                                ? 'bg-gray-100 text-gray-500 cursor-not-allowed border-gray-300'
+                                : 'border-gray-300'
+                                }`}
+                            />
+                          </td>
+                          <td className={`px-6 py-4 whitespace-nowrap text-sm ${!isValid && !isAlreadyBilled ? 'text-red-500' : 'text-gray-900'}`}>
+                            {isValid ? consumption : 'Invalid'}
+                          </td>
+                          <td className={`px-6 py-4 whitespace-nowrap text-sm font-semibold ${!isValid && !isAlreadyBilled ? 'text-red-500' : 'text-green-600'}`}>
+                            ₹{isValid ? total.toFixed(2) : '0.00'}
+                            {isValid && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenRoomOccupants(bill.roomId, total)}
+                                className="block text-[10px] text-blue-600 hover:text-blue-800 hover:underline font-medium mt-0.5"
+                                title="Preview student bill shares"
+                              >
+                                Preview Shares
+                              </button>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                            <div className="flex gap-1">
+                              {isAlreadyBilled && !editingBills.has(bill.roomId) ? (
+                                <>
+                                  <button
+                                    onClick={() => handleEditBill(bill.roomId)}
+                                    disabled={!canManageBills}
+                                    className={`px-3 py-1 rounded text-xs font-medium transition-colors ${canManageBills
+                                      ? 'bg-blue-600 text-white hover:bg-blue-700'
+                                      : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                      }`}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    onClick={() => handleSyncBillDemands(bill.roomId)}
+                                    disabled={!canManageBills || syncingRoomId === bill.roomId || !savedFeeHead.id}
+                                    className={`px-3 py-1 rounded text-xs font-medium transition-colors ${canManageBills && syncingRoomId !== bill.roomId && savedFeeHead.id
+                                      ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                                      : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                      }`}
+                                    title={
+                                      !savedFeeHead.id
+                                        ? 'Save a fee head in Settings first'
+                                        : 'Create missing fee demands in Fees DB'
+                                    }
+                                  >
+                                    {syncingRoomId === bill.roomId ? 'Syncing…' : 'Sync'}
+                                  </button>
+                                </>
+                              ) : editingBills.has(bill.roomId) ? (
+                                // Save and Cancel buttons when editing
+                                <>
+                                  <button
+                                    onClick={() => handleSaveEditedBill(bill.roomId)}
+                                    disabled={savingRoomId === bill.roomId || !canManageBills || !isValid}
+                                    className={`px-3 py-1 rounded text-xs font-medium transition-colors ${canManageBills && savingRoomId !== bill.roomId && isValid
+                                      ? 'bg-green-600 text-white hover:bg-green-700'
+                                      : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                      }`}
+                                  >
+                                    {savingRoomId === bill.roomId ? 'Saving...' : 'Save'}
+                                  </button>
+                                  <button
+                                    onClick={() => handleCancelEdit(bill.roomId)}
+                                    disabled={savingRoomId === bill.roomId}
+                                    className="px-3 py-1 rounded text-xs font-medium bg-gray-600 text-white hover:bg-gray-700 transition-colors disabled:opacity-50"
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                // Save button for new bills
+                                <button
+                                  onClick={() => handleSaveSingleBill(bill.roomId, isDualMeter ? {
+                                    month: bulkMonth,
+                                    meter1StartUnits: Number(bill.meter1StartUnits) || 0,
+                                    meter1EndUnits: Number(bill.meter1EndUnits) || 0,
+                                    meter2StartUnits: Number(bill.meter2StartUnits) || 0,
+                                    meter2EndUnits: Number(bill.meter2EndUnits) || 0,
+                                    rate: bill.rate !== '' ? Number(bill.rate) : Number(bulkRate) || 5
+                                  } : {
+                                    month: bulkMonth,
+                                    startUnits: Number(bill.startUnits) || 0,
+                                    endUnits: Number(bill.endUnits) || 0,
+                                    rate: bill.rate !== '' ? Number(bill.rate) : Number(bulkRate) || 5
+                                  })}
+                                  disabled={savingRoomId === bill.roomId || !canManageBills || !isValid}
+                                  className={`px-3 py-1 rounded text-xs font-medium transition-colors ${canManageBills && savingRoomId !== bill.roomId && isValid
+                                    ? 'bg-green-600 text-white hover:bg-green-700'
+                                    : 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                                    }`}
+                                >
+                                  {savingRoomId === bill.roomId ? 'Saving...' : 'Save'}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </>
       )}
 
@@ -2413,9 +2391,8 @@ useEffect(() => {
           onClick={closeSyncResultModal}
         >
           <div
-            className={`w-full rounded-lg bg-white shadow-xl ${
-              syncResultModal.mode === 'all' ? 'max-w-3xl' : 'max-w-2xl'
-            }`}
+            className={`w-full rounded-lg bg-white shadow-xl ${syncResultModal.mode === 'all' ? 'max-w-3xl' : 'max-w-2xl'
+              }`}
             onClick={(e) => e.stopPropagation()}
           >
             {(() => {
@@ -2423,9 +2400,9 @@ useEffect(() => {
                 n == null || Number.isNaN(Number(n))
                   ? '—'
                   : `₹${Number(n).toLocaleString('en-IN', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2
-                    })}`;
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                  })}`;
               const statusClass = (status) => {
                 switch (status) {
                   case 'created':
@@ -2572,7 +2549,7 @@ useEffect(() => {
                   (sum, r) =>
                     sum +
                     (Number(r.data?.generatorAmount ?? r.data?.bill?.generatorAmount) || 0) *
-                      (Number(r.data?.eligibleCount) || 0),
+                    (Number(r.data?.eligibleCount) || 0),
                   0
                 );
 
@@ -2853,13 +2830,12 @@ useEffect(() => {
                                     <span className="text-xs font-semibold text-green-600">
                                       ₹{Math.round(bill.total || 0).toLocaleString()}
                                     </span>
-                                    <span className={`text-xs px-1.5 py-0.5 rounded ${
-                                      bill.paymentStatus === 'paid'
-                                        ? 'bg-green-100 text-green-700'
-                                        : bill.paymentStatus === 'pending'
+                                    <span className={`text-xs px-1.5 py-0.5 rounded ${bill.paymentStatus === 'paid'
+                                      ? 'bg-green-100 text-green-700'
+                                      : bill.paymentStatus === 'pending'
                                         ? 'bg-yellow-100 text-yellow-700'
                                         : 'bg-red-100 text-red-700'
-                                    }`}>
+                                      }`}>
                                       {bill.paymentStatus === 'paid' ? '✓' : bill.paymentStatus === 'pending' ? '⏳' : '✗'}
                                     </span>
                                   </div>
@@ -3020,9 +2996,9 @@ useEffect(() => {
                   <div className="mb-6 text-center border-b-2 border-gray-300 pb-4">
                     <h1 className="text-2xl font-bold text-gray-900 mb-2">Electricity Bills Report</h1>
                     <p className="text-sm text-gray-600 mb-1">Pydah Hostel Management System</p>
-                    <p className="text-sm text-gray-600">Generated on: {new Date().toLocaleDateString('en-US', { 
-                      year: 'numeric', 
-                      month: 'long', 
+                    <p className="text-sm text-gray-600">Generated on: {new Date().toLocaleDateString('en-US', {
+                      year: 'numeric',
+                      month: 'long',
                       day: 'numeric',
                       hour: '2-digit',
                       minute: '2-digit'
@@ -3045,9 +3021,9 @@ useEffect(() => {
                     <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
                       <p className="text-xs text-gray-600 mb-1">Total Amount</p>
                       <p className="text-2xl font-bold text-purple-700">
-                        ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', { 
-                          minimumFractionDigits: 0, 
-                          maximumFractionDigits: 0 
+                        ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', {
+                          minimumFractionDigits: 0,
+                          maximumFractionDigits: 0
                         })}
                       </p>
                     </div>
@@ -3089,9 +3065,9 @@ useEffect(() => {
                                 {roomData.totalConsumption.toLocaleString()}
                               </td>
                               <td className="border border-gray-300 px-4 py-3 text-sm text-right font-semibold text-green-700">
-                                ₹{roomData.totalAmount.toLocaleString('en-IN', { 
-                                  minimumFractionDigits: 2, 
-                                  maximumFractionDigits: 2 
+                                ₹{roomData.totalAmount.toLocaleString('en-IN', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2
                                 })}
                               </td>
                               <td className="border border-gray-300 px-4 py-3 text-sm text-center text-gray-700">
@@ -3112,9 +3088,9 @@ useEffect(() => {
                             {reportsData.reduce((sum, room) => sum + room.totalConsumption, 0).toLocaleString()}
                           </td>
                           <td className="border border-gray-300 px-4 py-3 text-sm text-right text-green-700">
-                            ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', { 
-                              minimumFractionDigits: 2, 
-                              maximumFractionDigits: 2 
+                            ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2
                             })}
                           </td>
                           <td className="border border-gray-300 px-4 py-3 text-sm text-center text-gray-900">
@@ -3142,9 +3118,9 @@ useEffect(() => {
               <div className="mb-6 text-center border-b-2 border-gray-300 pb-4">
                 <h1 className="text-2xl font-bold text-gray-900 mb-2">Electricity Bills Report</h1>
                 <p className="text-sm text-gray-600 mb-1">Pydah Hostel Management System</p>
-                <p className="text-sm text-gray-600">Generated on: {new Date().toLocaleDateString('en-US', { 
-                  year: 'numeric', 
-                  month: 'long', 
+                <p className="text-sm text-gray-600">Generated on: {new Date().toLocaleDateString('en-US', {
+                  year: 'numeric',
+                  month: 'long',
                   day: 'numeric',
                   hour: '2-digit',
                   minute: '2-digit'
@@ -3167,9 +3143,9 @@ useEffect(() => {
                 <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
                   <p className="text-xs text-gray-600 mb-1">Total Amount</p>
                   <p className="text-2xl font-bold text-purple-700">
-                    ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', { 
-                      minimumFractionDigits: 0, 
-                      maximumFractionDigits: 0 
+                    ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', {
+                      minimumFractionDigits: 0,
+                      maximumFractionDigits: 0
                     })}
                   </p>
                 </div>
@@ -3211,9 +3187,9 @@ useEffect(() => {
                             {roomData.totalConsumption.toLocaleString()}
                           </td>
                           <td className="border border-gray-300 px-4 py-3 text-sm text-right font-semibold text-green-700">
-                            ₹{roomData.totalAmount.toLocaleString('en-IN', { 
-                              minimumFractionDigits: 2, 
-                              maximumFractionDigits: 2 
+                            ₹{roomData.totalAmount.toLocaleString('en-IN', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2
                             })}
                           </td>
                           <td className="border border-gray-300 px-4 py-3 text-sm text-center text-gray-700">
@@ -3234,9 +3210,9 @@ useEffect(() => {
                         {reportsData.reduce((sum, room) => sum + room.totalConsumption, 0).toLocaleString()}
                       </td>
                       <td className="border border-gray-300 px-4 py-3 text-sm text-right text-green-700">
-                        ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', { 
-                          minimumFractionDigits: 2, 
-                          maximumFractionDigits: 2 
+                        ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2
                         })}
                       </td>
                       <td className="border border-gray-300 px-4 py-3 text-sm text-center text-gray-900">
@@ -3287,11 +3263,10 @@ useEffect(() => {
                 <button
                   onClick={handleSaveDefaultRate}
                   disabled={loadingDefaultRate || savingDefaultRate || !defaultRate}
-                  className={`px-6 py-3 text-sm font-medium rounded-lg transition-colors ${
-                    loadingDefaultRate || savingDefaultRate || !defaultRate
-                      ? 'bg-gray-400 text-gray-200 cursor-not-allowed'
-                      : 'bg-blue-600 text-white hover:bg-blue-700'
-                  }`}
+                  className={`px-6 py-3 text-sm font-medium rounded-lg transition-colors ${loadingDefaultRate || savingDefaultRate || !defaultRate
+                    ? 'bg-gray-400 text-gray-200 cursor-not-allowed'
+                    : 'bg-blue-600 text-white hover:bg-blue-700'
+                    }`}
                 >
                   {savingDefaultRate ? (
                     <span className="flex items-center gap-2">
@@ -3364,11 +3339,10 @@ useEffect(() => {
                 <button
                   onClick={handleSaveFeeHead}
                   disabled={!selectedFeeHeadId || savingSettings || loadingFeeHeads}
-                  className={`px-6 py-3 text-sm font-medium rounded-lg transition-colors ${
-                    !selectedFeeHeadId || savingSettings || loadingFeeHeads
-                      ? 'bg-gray-400 text-gray-200 cursor-not-allowed'
-                      : 'bg-blue-600 text-white hover:bg-blue-700'
-                  }`}
+                  className={`px-6 py-3 text-sm font-medium rounded-lg transition-colors ${!selectedFeeHeadId || savingSettings || loadingFeeHeads
+                    ? 'bg-gray-400 text-gray-200 cursor-not-allowed'
+                    : 'bg-blue-600 text-white hover:bg-blue-700'
+                    }`}
                 >
                   {savingSettings ? 'Saving…' : 'Save Fee Head'}
                 </button>

@@ -755,9 +755,10 @@ export const getAttendanceForDateRange = async (req, res, next) => {
       .populate('markedBy', 'username role')
       .sort({ date: -1, 'student.name': 1 });
 
-    // Get approved leaves for the date range
+    // Get approved leaves for the date range (exclude completed leaves)
     const approvedLeaves = await Leave.find({
       status: { $in: ['Approved', 'Principal Approved'] },
+      verificationStatus: { $ne: 'Completed' },
       $or: [
         // For Leave applications - check if any date in the range falls within the leave period
         {
@@ -1544,9 +1545,10 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
       select: 'name rollNumber course branch year gender roomNumber'
     }).sort({ date: -1, 'student.name': 1 });
 
-    // Get approved leaves for the date range
+    // Get approved leaves for the date range (exclude completed leaves)
     const approvedLeaves = await Leave.find({
       status: { $in: ['Approved', 'Principal Approved'] },
+      verificationStatus: { $ne: 'Completed' },
       verificationStatus: { $ne: 'Completed' }, // Exclude completed leaves
       $or: [
         // For Leave applications - check if any date in the range falls within the leave period
@@ -2043,9 +2045,10 @@ export const generateAttendanceReport = async (req, res, next) => {
       });
     }
 
-    // Get approved leaves for the date range
+    // Get approved leaves for the date range (exclude completed leaves)
     const approvedLeaves = await Leave.find({
       status: { $in: ['Approved', 'Principal Approved'] },
+      verificationStatus: { $ne: 'Completed' },
       $or: [
         {
           applicationType: 'Leave',

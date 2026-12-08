@@ -336,11 +336,9 @@ const ViewAttendance = ({ onStatsUpdate }) => {
   };
 
   const getAttendanceStatus = (record) => {
-    // Check if student is on leave first
-    if (record.student?.isOnLeave) return 'On Leave';
-
     if (record.morning && record.evening && record.night) return 'Present';
     if (record.morning || record.evening || record.night) return 'Partial';
+    if (record.student?.isOnLeave) return 'On Leave';
     return 'Absent';
   };
 

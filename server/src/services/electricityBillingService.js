@@ -9,7 +9,6 @@ import HostelRequest from '../models/HostelRequest.js';
 import StudentMaster from '../models/StudentMaster.js';
 import User from '../models/User.js';
 import Attendance from '../models/Attendance.js';
-import Leave from '../models/Leave.js';
 import ElectricitySettings from '../models/ElectricitySettings.js';
 import ElectricityBill from '../models/ElectricityBill.js';
 import GeneratorBill from '../models/GeneratorBill.js';
@@ -442,7 +441,7 @@ const toISTDateStr = (d) => {
 };
 
 /**
- * Days in YYYY-MM with Present or Partial (any session true) excluding approved Leave/Permission days,
+ * Days in YYYY-MM with Present or Partial (any session true),
  * optionally clamped to a stay segment. Matches View Attendance Present + Partial count.
  */
 export const countPresentOrPartialDaysInMonth = async (
@@ -470,56 +469,18 @@ export const countPresentOrPartialDaysInMonth = async (
   }
   if (start > end) return 0;
 
-  const [attendanceDocs, approvedLeaves] = await Promise.all([
-    Attendance.find({
-      student: studentId,
-      date: { $gte: start, $lte: end },
-      $or: [{ morning: true }, { evening: true }, { night: true }]
-    })
-      .select('date')
-      .lean(),
-    Leave.find({
-      student: studentId,
-      status: { $in: ['Approved', 'Principal Approved'] },
-      $or: [
-        {
-          applicationType: 'Leave',
-          startDate: { $lte: end },
-          endDate: { $gte: start }
-        },
-        {
-          applicationType: 'Permission',
-          permissionDate: { $gte: start, $lte: end }
-        }
-      ]
-    })
-      .select('applicationType startDate endDate permissionDate')
-      .lean()
-  ]);
-
-  const leaveDates = new Set();
-  for (const leave of approvedLeaves) {
-    if (leave.applicationType === 'Leave') {
-      const startStr = toISTDateStr(leave.startDate);
-      const endStr = toISTDateStr(leave.endDate);
-      if (startStr && endStr) {
-        const cur = new Date(`${startStr}T00:00:00.000Z`);
-        const endD = new Date(`${endStr}T00:00:00.000Z`);
-        while (cur <= endD) {
-          leaveDates.add(cur.toISOString().split('T')[0]);
-          cur.setUTCDate(cur.getUTCDate() + 1);
-        }
-      }
-    } else if (leave.applicationType === 'Permission') {
-      const dateStr = toISTDateStr(leave.permissionDate);
-      if (dateStr) leaveDates.add(dateStr);
-    }
-  }
+  const attendanceDocs = await Attendance.find({
+    student: studentId,
+    date: { $gte: start, $lte: end },
+    $or: [{ morning: true }, { evening: true }, { night: true }]
+  })
+    .select('date')
+    .lean();
 
   const presentDates = new Set();
   for (const doc of attendanceDocs) {
     const dateStr = toISTDateStr(doc.date);
-    if (dateStr && !leaveDates.has(dateStr)) {
+    if (dateStr) {
       presentDates.add(dateStr);
     }
   }
