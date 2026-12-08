@@ -9,6 +9,7 @@ import HostelRequest from '../models/HostelRequest.js';
 import StudentMaster from '../models/StudentMaster.js';
 import User from '../models/User.js';
 import Attendance from '../models/Attendance.js';
+import Leave from '../models/Leave.js';
 import ElectricitySettings from '../models/ElectricitySettings.js';
 import ElectricityBill from '../models/ElectricityBill.js';
 import GeneratorBill from '../models/GeneratorBill.js';
@@ -27,7 +28,7 @@ import {
   toFeesAcademicYear
 } from './feesSyncService.js';
 import { enrichStudentAcademics } from '../utils/studentAcademicEnricher.js';
-import { getISTStartOfDay, getISTEndOfDay } from '../utils/dateUtils.js';
+import { getISTStartOfDay, getISTEndOfDay, normalizeToISTStartOfDay } from '../utils/dateUtils.js';
 
 const FEE_HEADS_COLLECTION = 'feeheads';
 
@@ -320,7 +321,8 @@ export const resolveGeneratorTotal = (generatorBill) => {
 };
 
 /**
- * Split a total among eligible rows (equal vs mixed-joiner).
+ * Split a total among eligible rows based on attendance days.
+ * Falls back to occupied billing days / equal share only if totalAttendanceDays === 0.
  * Returns per-row amounts aligned with eligibleRows order + mean share.
  */
 export const splitAmountAmongEligibleRows = (
@@ -333,12 +335,17 @@ export const splitAmountAmongEligibleRows = (
 ) => {
   const total = Number(totalAmount) || 0;
   if (!eligibleRows.length) {
-    return { amounts: [], meanShare: 0, hasNewJoining: false, totalBillingDays: 0 };
+    return {
+      amounts: [],
+      meanShare: 0,
+      hasNewJoining: false,
+      totalBillingDays: 0,
+      totalAttendanceDays: 0,
+      splitBy: 'attendance'
+    };
   }
 
-  const monthEnd = new Date(year, month + 1, 0, 23, 59, 59, 999);
   const totalDaysInMonth = new Date(year, month + 1, 0).getDate();
-
   const hasNewJoining =
     hasNewJoiningOverride != null
       ? Boolean(hasNewJoiningOverride)
@@ -346,19 +353,39 @@ export const splitAmountAmongEligibleRows = (
           const joined = r.joinedDate instanceof Date ? r.joinedDate : asDate(r.joinedDate);
           const end = r.segmentEndExclusive ?? r.allocatedTo ?? null;
           const days = getSegmentBillingDaysInMonth(joined, end, monthStart, year, month);
-          // Day-split if anyone joined mid-month OR transferred out mid-month (partial segment)
           return days > 0 && days < totalDaysInMonth;
         });
 
-  if (hasNewJoining) {
-    const totalBillingDays = eligibleRows.reduce((sum, r) => {
-      const joined = r.joinedDate instanceof Date ? r.joinedDate : asDate(r.joinedDate);
-      const end = r.segmentEndExclusive ?? r.allocatedTo ?? null;
-      return sum + getSegmentBillingDaysInMonth(joined, end, monthStart, year, month);
-    }, 0);
+  const totalAttendanceDays = eligibleRows.reduce(
+    (sum, r) => sum + Math.max(0, Number(r.attendanceDays) || 0),
+    0
+  );
 
+  const totalBillingDays = eligibleRows.reduce((sum, r) => {
+    const joined = r.joinedDate instanceof Date ? r.joinedDate : asDate(r.joinedDate);
+    const end = r.segmentEndExclusive ?? r.allocatedTo ?? null;
+    return sum + getSegmentBillingDaysInMonth(joined, end, monthStart, year, month);
+  }, 0);
+
+  if (totalAttendanceDays > 0) {
     const amounts = eligibleRows.map((row) => {
-      if (totalBillingDays <= 0) return Math.round(total / eligibleRows.length);
+      const attDays = Math.max(0, Number(row.attendanceDays) || 0);
+      return Math.round(attDays * (total / totalAttendanceDays));
+    });
+
+    return {
+      amounts,
+      meanShare: Math.round(total / eligibleRows.length),
+      hasNewJoining,
+      totalBillingDays,
+      totalAttendanceDays,
+      splitBy: 'attendance'
+    };
+  }
+
+  // Fallback when no attendance is recorded for anyone in the month
+  if (hasNewJoining && totalBillingDays > 0) {
+    const amounts = eligibleRows.map((row) => {
       const joined = row.joinedDate instanceof Date ? row.joinedDate : asDate(row.joinedDate);
       const end = row.segmentEndExclusive ?? row.allocatedTo ?? null;
       const billingDays = getSegmentBillingDaysInMonth(joined, end, monthStart, year, month);
@@ -369,7 +396,9 @@ export const splitAmountAmongEligibleRows = (
       amounts,
       meanShare: Math.round(total / eligibleRows.length),
       hasNewJoining: true,
-      totalBillingDays
+      totalBillingDays,
+      totalAttendanceDays: 0,
+      splitBy: 'billingDays'
     };
   }
 
@@ -378,7 +407,9 @@ export const splitAmountAmongEligibleRows = (
     amounts: eligibleRows.map(() => equal),
     meanShare: equal,
     hasNewJoining: false,
-    totalBillingDays: eligibleRows.length * totalDaysInMonth
+    totalBillingDays: eligibleRows.length * totalDaysInMonth,
+    totalAttendanceDays: 0,
+    splitBy: 'equal'
   };
 };
 
@@ -402,20 +433,98 @@ const buildElectricityDemandRemarks = ({
   return parts.join(' | ');
 };
 
-/** Days in YYYY-MM with Present or Partial (any session true). */
-export const countPresentOrPartialDaysInMonth = async (studentId, monthStr) => {
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const toISTDateStr = (d) => {
+  if (!d) return null;
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return null;
+  return new Date(dt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+};
+
+/**
+ * Days in YYYY-MM with Present or Partial (any session true) excluding approved Leave/Permission days,
+ * optionally clamped to a stay segment. Matches View Attendance Present + Partial count.
+ */
+export const countPresentOrPartialDaysInMonth = async (
+  studentId,
+  monthStr,
+  { startDate = null, endExclusive = null } = {}
+) => {
   if (!studentId || !monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) return 0;
   const [y, m] = monthStr.split('-').map(Number);
   const lastDay = new Date(y, m, 0).getDate();
-  const start = getISTStartOfDay(`${monthStr}-01`);
-  const end = getISTEndOfDay(`${monthStr}-${String(lastDay).padStart(2, '0')}`);
+  let start = getISTStartOfDay(`${monthStr}-01`);
+  let end = getISTEndOfDay(`${monthStr}-${String(lastDay).padStart(2, '0')}`);
   if (!start || !end) return 0;
 
-  return Attendance.countDocuments({
-    student: studentId,
-    date: { $gte: start, $lte: end },
-    $or: [{ morning: true }, { evening: true }, { night: true }]
-  });
+  if (startDate) {
+    const segStart = normalizeToISTStartOfDay(startDate);
+    if (segStart && segStart > start) start = segStart;
+  }
+  if (endExclusive) {
+    const segEndStart = normalizeToISTStartOfDay(endExclusive);
+    if (segEndStart) {
+      const segEndInclusive = new Date(segEndStart.getTime() - 1);
+      if (segEndInclusive < end) end = segEndInclusive;
+    }
+  }
+  if (start > end) return 0;
+
+  const [attendanceDocs, approvedLeaves] = await Promise.all([
+    Attendance.find({
+      student: studentId,
+      date: { $gte: start, $lte: end },
+      $or: [{ morning: true }, { evening: true }, { night: true }]
+    })
+      .select('date')
+      .lean(),
+    Leave.find({
+      student: studentId,
+      status: { $in: ['Approved', 'Principal Approved'] },
+      $or: [
+        {
+          applicationType: 'Leave',
+          startDate: { $lte: end },
+          endDate: { $gte: start }
+        },
+        {
+          applicationType: 'Permission',
+          permissionDate: { $gte: start, $lte: end }
+        }
+      ]
+    })
+      .select('applicationType startDate endDate permissionDate')
+      .lean()
+  ]);
+
+  const leaveDates = new Set();
+  for (const leave of approvedLeaves) {
+    if (leave.applicationType === 'Leave') {
+      const startStr = toISTDateStr(leave.startDate);
+      const endStr = toISTDateStr(leave.endDate);
+      if (startStr && endStr) {
+        const cur = new Date(`${startStr}T00:00:00.000Z`);
+        const endD = new Date(`${endStr}T00:00:00.000Z`);
+        while (cur <= endD) {
+          leaveDates.add(cur.toISOString().split('T')[0]);
+          cur.setUTCDate(cur.getUTCDate() + 1);
+        }
+      }
+    } else if (leave.applicationType === 'Permission') {
+      const dateStr = toISTDateStr(leave.permissionDate);
+      if (dateStr) leaveDates.add(dateStr);
+    }
+  }
+
+  const presentDates = new Set();
+  for (const doc of attendanceDocs) {
+    const dateStr = toISTDateStr(doc.date);
+    if (dateStr && !leaveDates.has(dateStr)) {
+      presentDates.add(dateStr);
+    }
+  }
+
+  return presentDates.size;
 };
 
 /**
@@ -455,12 +564,14 @@ export const getLiveOccupantsWithAttendance = async (room, monthStr) => {
       masterById.get(String(masterId)) ||
       {};
     const userId = master.userId || req.historyStudentId || null;
-    const attendanceDays = userId
-      ? await countPresentOrPartialDaysInMonth(userId, monthStr)
-      : 0;
-
     const joinedDate = getJoinedDateFromRequest(req);
     const segmentEnd = asDate(req.segmentEndExclusive);
+    const attendanceDays = userId
+      ? await countPresentOrPartialDaysInMonth(userId, monthStr, {
+          startDate: joinedDate,
+          endExclusive: segmentEnd
+        })
+      : 0;
     const billingDays = getSegmentBillingDaysInMonth(
       joinedDate,
       segmentEnd,
@@ -567,7 +678,10 @@ export const buildStudentBillsForRoomMonth = async (room, monthStr, totalAmount)
 
     const joinedDate = getJoinedDateFromRequest(req);
     const segmentEndExclusive = asDate(req.segmentEndExclusive);
-    const attendanceDays = await countPresentOrPartialDaysInMonth(studentId, monthStr);
+    const attendanceDays = await countPresentOrPartialDaysInMonth(studentId, monthStr, {
+      startDate: joinedDate,
+      endExclusive: segmentEndExclusive
+    });
     if (
       !isEligibleForElectricityDemand(attendanceDays, {
         joinedDate,
@@ -741,7 +855,10 @@ export const buildGeneratorSharesForHostelMonth = async (hostelId, monthStr) => 
     if (seenStudents.has(key)) continue;
 
     const joinedDate = getJoinedDateFromRequest(req);
-    const attendanceDays = await countPresentOrPartialDaysInMonth(studentId, monthStr);
+    const attendanceDays = await countPresentOrPartialDaysInMonth(studentId, monthStr, {
+      startDate: joinedDate,
+      endExclusive: req.segmentEndExclusive ?? null
+    });
     if (
       !isEligibleForElectricityDemand(attendanceDays, {
         joinedDate,

@@ -2258,7 +2258,11 @@ useEffect(() => {
                     };
 
                     const totalBillingDays = eligibleStudents.reduce(
-                      (sum, s) => sum + getStayBillingDays(s.joinedDate),
+                      (sum, s) => sum + (s.billingDays ?? getStayBillingDays(s.joinedDate)),
+                      0
+                    );
+                    const totalAttendanceDays = eligibleStudents.reduce(
+                      (sum, s) => sum + Math.max(0, Number(s.attendanceDays) || 0),
                       0
                     );
 
@@ -2270,23 +2274,24 @@ useEffect(() => {
                               <p className="font-semibold text-gray-700 mb-1">
                                 Previewing Room Total Bill: ₹{occupantsModal.previewTotalAmount.toFixed(2)}
                               </p>
-                              {hasNewJoiningInModal ? (
+                              {totalAttendanceDays > 0 ? (
                                 <p className="text-blue-700">
-                                  ℹ️ <strong>Mixed-Joiner Split Active:</strong> Room has mid-month new joiners.
+                                  ℹ️ <strong>Attendance-Based Split Active:</strong> Divided proportionally by each student&apos;s attendance days in {bulkMonth}.
                                   <br />
-                                  · Past joiners: <strong>{eligiblePastJoiners.length}</strong> (pay for all{' '}
-                                  <strong>{totalDaysInMonth} days</strong>)
-                                  <br />
-                                  · New joiners this month: <strong>{eligibleNewJoiners.length}</strong>{' '}
-                                  (joining day → month end)
-                                  <br />
-                                  Total Billing Days: <span className="font-semibold">{totalBillingDays}</span>
+                                  Total Attendance Days: <span className="font-semibold">{totalAttendanceDays}</span>
+                                  {hasNewJoiningInModal && (
+                                    <>
+                                      {' '}· Total Billing Days: <span className="font-semibold">{totalBillingDays}</span>
+                                    </>
+                                  )}
+                                </p>
+                              ) : hasNewJoiningInModal ? (
+                                <p className="text-amber-700">
+                                  ⚠️ <strong>No Attendance Marked (Billing-Days Fallback):</strong> Attendance is 0 for all occupants; falling back to occupied billing days ({totalBillingDays} days).
                                 </p>
                               ) : (
-                                <p className="text-gray-600">
-                                  ℹ️ <strong>Standard Equal Split Active:</strong> No mid-month new joiners. Split is divided equally among occupants.
-                                  <br />
-                                  Total Occupants: <span className="font-semibold">{eligibleStudents.length}</span>
+                                <p className="text-amber-700">
+                                  ⚠️ <strong>No Attendance Marked (Equal Split Fallback):</strong> Attendance is 0 for all occupants; falling back to equal split among {eligibleStudents.length} occupants.
                                 </p>
                               )}
                             </div>
@@ -2300,18 +2305,18 @@ useEffect(() => {
                         ) : (
                           <ul className="divide-y divide-gray-100">
                             {eligibleStudents.map((s) => {
-                              const billingDays = getStayBillingDays(s.joinedDate);
+                              const billingDays = s.billingDays ?? getStayBillingDays(s.joinedDate);
+                              const attDays = Math.max(0, Number(s.attendanceDays) || 0);
                               let calculatedShare = 0;
                               if (occupantsModal.previewTotalAmount !== null) {
-                                if (hasNewJoiningInModal) {
-                                  if (totalBillingDays > 0) {
-                                    const costPerDay = occupantsModal.previewTotalAmount / totalBillingDays;
-                                    calculatedShare = Math.round(billingDays * costPerDay);
-                                  } else {
-                                    calculatedShare = Math.round(
-                                      occupantsModal.previewTotalAmount / eligibleStudents.length
-                                    );
-                                  }
+                                if (totalAttendanceDays > 0) {
+                                  calculatedShare = Math.round(
+                                    attDays * (occupantsModal.previewTotalAmount / totalAttendanceDays)
+                                  );
+                                } else if (hasNewJoiningInModal && totalBillingDays > 0) {
+                                  calculatedShare = Math.round(
+                                    billingDays * (occupantsModal.previewTotalAmount / totalBillingDays)
+                                  );
                                 } else {
                                   calculatedShare = Math.round(
                                     occupantsModal.previewTotalAmount / eligibleStudents.length
@@ -3413,11 +3418,12 @@ useEffect(() => {
               <div className="flex gap-4">
                 <div className="flex-shrink-0 w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold">2</div>
                 <div>
-                  <p className="text-sm font-semibold text-gray-800">Find occupants for that month</p>
+                  <p className="text-sm font-semibold text-gray-800">Find occupants &amp; count attendance days</p>
                   <p className="text-sm text-gray-600 mt-1">
-                    Anyone whose hostel stay in that room <strong>overlaps the billing month</strong>
-                    (still active, transferred mid-month, or left mid-month) is included. Shares are based on stay dates,
-                    not attendance cutoffs.
+                    Anyone whose hostel stay in that room <strong>overlaps the billing month</strong> (still active,
+                    transferred mid-month, or left mid-month) is included. For each student, we count their{' '}
+                    <strong>attendance days</strong> (any day with Morning, Evening, or Night attendance marked present)
+                    during their stay in that room.
                   </p>
                 </div>
               </div>
@@ -3426,16 +3432,14 @@ useEffect(() => {
               <div className="flex gap-4">
                 <div className="flex-shrink-0 w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold">3</div>
                 <div>
-                  <p className="text-sm font-semibold text-gray-800">Partial-month occupancy rule</p>
+                  <p className="text-sm font-semibold text-gray-800">Stay window for attendance &amp; transfers</p>
                   <p className="text-sm text-gray-600 mt-1">
-                    If a room has any student who <strong>joins mid-month</strong>, <strong>transfers rooms mid-month</strong>, or <strong>leaves during the month (NOC / hostel exit)</strong>,
-                    the bill is split by <strong>occupied calendar days</strong>, not by equal room share.
+                    Attendance is counted within each student&apos;s stay dates in that room:
                     <br />
                     <strong>Existing student</strong> → full calendar month<br />
                     <strong>Mid-month joiner</strong> → joining date → month end (inclusive)<br />
                     <strong>Mid-month leaver / NOC</strong> → month start → left / vacating date (inclusive)<br />
-                    <strong>Mid-month room transfer</strong> → old room up to day before transfer; new room from transfer date → month end<br />
-                    <strong>Joined and left in same month</strong> → joining date → left date (inclusive)
+                    <strong>Mid-month room transfer</strong> → old room up to day before transfer; new room from transfer date → month end
                   </p>
                 </div>
               </div>
@@ -3444,25 +3448,26 @@ useEffect(() => {
               <div className="flex gap-4">
                 <div className="flex-shrink-0 w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center text-sm font-bold">4</div>
                 <div>
-                  <p className="text-sm font-semibold text-gray-800">Split the room electricity total</p>
+                  <p className="text-sm font-semibold text-gray-800">Split the room electricity total by attendance</p>
                   <p className="text-sm text-gray-600 mt-1">
-                    If <strong>every student stayed for the full month</strong>, the room is divided equally.
-                    If <strong>any student joins, transfers, or leaves during the month</strong>, the room uses proportional day-based billing (rounded to nearest rupee).
+                    Whether or not there are mid-month joiners or NOCs, the room total is divided proportionally
+                    by each student&apos;s <strong>attendance days</strong> (rounded to nearest rupee).
                   </p>
                   <div className="mt-3 grid sm:grid-cols-2 gap-3">
-                    <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                      <p className="text-xs font-semibold text-gray-700 mb-1">Equal split (full-month room)</p>
-                      <p className="text-xs text-gray-600 space-y-1">
-                        <span className="block">No mid-month occupancy changes in the room. Everyone pays the same.</span>
-                        <code className="inline-block bg-gray-200 px-1.5 py-0.5 rounded">Electricity Share = round(Room Total ÷ Occupant Count)</code>
+                    <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
+                      <p className="text-xs font-semibold text-blue-800 mb-1">Attendance-based split (primary)</p>
+                      <p className="text-xs text-blue-700 space-y-1">
+                        <span className="block">Used whenever at least one occupant has attendance marked (&gt; 0 days).</span>
+                        <code className="inline-block bg-blue-100 px-1.5 py-0.5 rounded">Total Attendance Days = Σ (Each Student&apos;s Attendance Days)</code><br />
+                        <code className="inline-block bg-blue-100 px-1.5 py-0.5 rounded">Electricity Share = round(My Attendance Days × (Room Total ÷ Total Attendance Days))</code>
                       </p>
                     </div>
-                    <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
-                      <p className="text-xs font-semibold text-blue-800 mb-1">Partial-month split (pro-rata by days)</p>
-                      <p className="text-xs text-blue-700 space-y-1">
-                        <span className="block">At least one student joins, transfers, or leaves mid-month.</span>
-                        <code className="inline-block bg-blue-100 px-1.5 py-0.5 rounded">Total Billing Days = Σ (Each Student&apos;s Occupied Days)</code><br />
-                        <code className="inline-block bg-blue-100 px-1.5 py-0.5 rounded">Electricity Share = round(My Days × (Room Total ÷ Total Billing Days))</code>
+                    <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                      <p className="text-xs font-semibold text-gray-700 mb-1">Fallback (if 0 attendance marked)</p>
+                      <p className="text-xs text-gray-600 space-y-1">
+                        <span className="block">Only when Total Attendance Days = 0 for the whole room/month.</span>
+                        <code className="inline-block bg-gray-200 px-1.5 py-0.5 rounded">Full month: round(Room Total ÷ Occupant Count)</code><br />
+                        <code className="inline-block bg-gray-200 px-1.5 py-0.5 rounded">Partial month: round(My Billing Days × (Room Total ÷ Total Billing Days))</code>
                       </p>
                     </div>
                   </div>
@@ -3476,15 +3481,14 @@ useEffect(() => {
                   <p className="text-sm font-semibold text-gray-800">Generator (hostel diesel pool)</p>
                   <div className="text-sm text-gray-600 mt-1 space-y-1.5">
                     <p>
-                      Split across <strong>all overlapping students in the hostel</strong> for that month (hostel-wide, not per room) using the same equal vs. partial-month stay-day rule.
+                      Split across <strong>all overlapping students in the hostel</strong> for that month (hostel-wide, not per room) using the same attendance-based rule.
                     </p>
                     <p>
                       <code className="bg-green-50 text-green-800 px-1.5 py-0.5 rounded text-xs">Generator Total = Diesel Litres × ₹ per Litre</code>
                       <span className="text-xs text-gray-500 ml-1">(or flat amount if entered)</span>
                     </p>
                     <p>
-                      <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">Equal: round(Generator Total ÷ Hostel Occupants)</code>{' '}
-                      <code className="bg-blue-50 text-blue-800 px-1.5 py-0.5 rounded text-xs">Partial-Month: round(My Days × (Generator Total ÷ Hostel Total Days))</code>
+                      <code className="bg-blue-50 text-blue-800 px-1.5 py-0.5 rounded text-xs">Generator Share = round(My Attendance Days × (Generator Total ÷ Hostel Total Attendance Days))</code>
                     </p>
                   </div>
                 </div>
@@ -3508,54 +3512,50 @@ useEffect(() => {
 
               {/* Example */}
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                <p className="text-xs font-bold text-amber-800 mb-3">Examples — partial-month occupancy split (rounded to nearest ₹)</p>
+                <p className="text-xs font-bold text-amber-800 mb-3">Examples — attendance-based split (rounded to nearest ₹)</p>
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs text-amber-700 leading-relaxed">
                   <div className="rounded-lg border border-amber-200 bg-white/70 p-3">
-                    <p className="font-semibold text-amber-800 mb-1">Example 1 — Existing student + mid-month joiner</p>
+                    <p className="font-semibold text-amber-800 mb-1">Example 1 — Full-month students (no joiners/NOC)</p>
                     <p>
-                      Room 306 · July 2026 (31 days) · Room electricity total <strong>₹1,332</strong><br />
-                      • Student A: existing student → <strong>31 days</strong><br />
-                      • Student B: joined 15 Jul → <strong>17 days</strong> (15–31)<br /><br />
-                      Total billing days = 31 + 17 = <strong>48</strong><br />
-                      Per-day rate = ₹1,332 ÷ 48 = <strong>₹27.75</strong><br />
-                      A = round(31 × 27.75) = <strong>₹860</strong> · B = round(17 × 27.75) = <strong>₹472</strong>
+                      Room 306 · July 2026 · Room electricity total <strong>₹1,500</strong><br />
+                      • Student A: present <strong>28 days</strong><br />
+                      • Student B: present <strong>22 days</strong><br /><br />
+                      Total attendance days = 28 + 22 = <strong>50</strong><br />
+                      Per-attendance-day rate = ₹1,500 ÷ 50 = <strong>₹30.00</strong><br />
+                      A = round(28 × 30) = <strong>₹840</strong> · B = round(22 × 30) = <strong>₹660</strong>
                     </p>
                   </div>
 
                   <div className="rounded-lg border border-amber-200 bg-white/70 p-3">
-                    <p className="font-semibold text-amber-800 mb-1">Example 2 — Existing student + NOC student</p>
+                    <p className="font-semibold text-amber-800 mb-1">Example 2 — Existing student + mid-month joiner</p>
                     <p>
-                      Room 306 · July 2026 (31 days) · Room electricity total <strong>₹1,332</strong><br />
-                      • Student A: stayed entire month → <strong>31 days</strong><br />
-                      • Student B: left on 20 Jul → <strong>20 days</strong> (1–20)<br /><br />
-                      Total billing days = 31 + 20 = <strong>51</strong><br />
-                      Per-day rate = ₹1,332 ÷ 51 ≈ <strong>₹26.12</strong><br />
-                      A = round(31 × (1332 ÷ 51)) = <strong>₹810</strong> · B = round(20 × (1332 ÷ 51)) = <strong>₹522</strong>
+                      Room 306 · July 2026 · Room electricity total <strong>₹1,332</strong><br />
+                      • Student A: existing student, present <strong>26 days</strong><br />
+                      • Student B: joined 15 Jul, present <strong>14 days</strong><br /><br />
+                      Total attendance days = 26 + 14 = <strong>40</strong><br />
+                      Per-attendance-day rate = ₹1,332 ÷ 40 = <strong>₹33.30</strong><br />
+                      A = round(26 × 33.30) = <strong>₹866</strong> · B = round(14 × 33.30) = <strong>₹466</strong>
                     </p>
                   </div>
 
                   <div className="rounded-lg border border-amber-200 bg-white/70 p-3">
-                    <p className="font-semibold text-amber-800 mb-1">Example 3 — Joiner and NOC student in same room</p>
+                    <p className="font-semibold text-amber-800 mb-1">Example 3 — Existing student + NOC student</p>
                     <p>
-                      Room 306 · July 2026 (31 days) · Room electricity total <strong>₹1,332</strong><br />
-                      • Student A: existing student → <strong>31 days</strong><br />
-                      • Student B: joined 15 Jul → <strong>17 days</strong><br />
-                      • Student C: left 10 Jul → <strong>10 days</strong><br /><br />
-                      Total billing days = 31 + 17 + 10 = <strong>58</strong><br />
-                      Per-day rate = ₹1,332 ÷ 58 ≈ <strong>₹22.97</strong><br />
-                      A = <strong>₹712</strong> · B = <strong>₹390</strong> · C = <strong>₹230</strong>
+                      Room 306 · July 2026 · Room electricity total <strong>₹1,200</strong><br />
+                      • Student A: stayed full month, present <strong>25 days</strong><br />
+                      • Student B: left on 20 Jul (NOC), present <strong>15 days</strong><br /><br />
+                      Total attendance days = 25 + 15 = <strong>40</strong><br />
+                      Per-attendance-day rate = ₹1,200 ÷ 40 = <strong>₹30.00</strong><br />
+                      A = round(25 × 30) = <strong>₹750</strong> · B = round(15 × 30) = <strong>₹450</strong>
                     </p>
                   </div>
 
                   <div className="rounded-lg border border-amber-200 bg-white/70 p-3">
-                    <p className="font-semibold text-amber-800 mb-1">Example 4 — Student joined and left in same month</p>
+                    <p className="font-semibold text-amber-800 mb-1">Example 4 — Fallback when 0 attendance is marked</p>
                     <p>
-                      July 2026 (31 days) · Room electricity total <strong>₹1,000</strong><br />
-                      • Student A: full month (1–31 Jul) → <strong>31 days</strong><br />
-                      • Student B: joined 10 Jul, NOC 22 Jul → <strong>13 days</strong> (10–22)<br /><br />
-                      Total billing days = 31 + 13 = <strong>44</strong><br />
-                      Per-day rate = ₹1,000 ÷ 44 ≈ <strong>₹22.73</strong><br />
-                      A = round(31 × (1000 ÷ 44)) = <strong>₹705</strong> · B = round(13 × (1000 ÷ 44)) = <strong>₹295</strong>
+                      If no attendance is recorded yet for any student in the room (<strong>Total Attendance Days = 0</strong>):<br />
+                      • Full-month room (2 students, ₹1,000) → equal split: <strong>₹500</strong> each<br />
+                      • Partial-month room (31 + 13 billing days, ₹1,000) → billing-days split: A = <strong>₹705</strong>, B = <strong>₹295</strong>
                     </p>
                   </div>
                 </div>

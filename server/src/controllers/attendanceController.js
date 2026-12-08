@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Attendance from '../models/Attendance.js';
 import User from '../models/User.js';
 import Leave from '../models/Leave.js';
@@ -15,6 +16,14 @@ import {
 import { normalizeToISTStartOfDay, getISTStartOfDay, getISTEndOfDay } from '../utils/dateUtils.js';
 import notificationService from '../utils/notificationService.js';
 import { fetchStudentsForAcademicYear } from '../utils/applicationExpiryService.js';
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const toISTDateStr = (d) => {
+  if (!d) return null;
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return null;
+  return new Date(dt.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+};
 
 // Backwards-compat alias: several range/report endpoints reference `normalizeDate`
 // but the codebase primarily provides `normalizeToISTStartOfDay`.
@@ -46,7 +55,14 @@ const resolveWardenStudentScope = (admin, queryGender, queryHostel) => {
 const buildActiveStudentsQuery = ({ gender, category, roomNumber, hostel }) => {
   const query = { role: 'student', applicationStatus: { $in: ['Active', 'Extended'] } };
   if (gender?.trim()) query.gender = gender.trim();
-  if (category?.trim()) query.category = category.trim();
+  if (category?.trim()) {
+    const catVal = category.trim();
+    if (mongoose.Types.ObjectId.isValid(catVal)) {
+      query.$or = [{ hostelCategory: catVal }, { category: catVal }];
+    } else {
+      query.category = catVal;
+    }
+  }
   if (roomNumber?.trim()) query.roomNumber = roomNumber.trim();
   if (hostel) query.hostel = hostel;
   return query;
@@ -710,8 +726,12 @@ export const getAttendanceForDateRange = async (req, res, next) => {
       throw createError(400, 'Start date and end date are required');
     }
 
-    const start = normalizeDate(new Date(startDate));
-    const end = normalizeDate(new Date(endDate));
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate))
+      ? getISTStartOfDay(String(startDate))
+      : normalizeDate(new Date(startDate));
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate))
+      ? getISTEndOfDay(String(endDate))
+      : new Date(normalizeDate(new Date(endDate)).getTime() + 24 * 60 * 60 * 1000 - 1);
 
     if (start > end) {
       throw createError(400, 'Start date cannot be after end date');
@@ -726,7 +746,7 @@ export const getAttendanceForDateRange = async (req, res, next) => {
     let attendance = await Attendance.find(query)
       .populate({
         path: 'student',
-        select: 'name rollNumber admissionNumber course branch year gender roomNumber hostel applicationStatus',
+        select: 'name rollNumber admissionNumber course branch year gender roomNumber hostel category applicationStatus',
         populate: [
           { path: 'course', select: 'name code' },
           { path: 'branch', select: 'name code' }
@@ -767,18 +787,21 @@ export const getAttendanceForDateRange = async (req, res, next) => {
       }
       
       if (leave.applicationType === 'Leave') {
-        // Add all dates in the leave period
-        const currentDate = new Date(leave.startDate);
-        const endDate = new Date(leave.endDate);
-        while (currentDate <= endDate) {
-          const dateStr = currentDate.toISOString().split('T')[0];
-          studentLeaveDates.get(studentId).add(dateStr);
-          currentDate.setDate(currentDate.getDate() + 1);
+        // Add all IST dates in the leave period
+        const startStr = toISTDateStr(leave.startDate);
+        const endStr = toISTDateStr(leave.endDate);
+        if (startStr && endStr) {
+          const cur = new Date(`${startStr}T00:00:00.000Z`);
+          const endD = new Date(`${endStr}T00:00:00.000Z`);
+          while (cur <= endD) {
+            studentLeaveDates.get(studentId).add(cur.toISOString().split('T')[0]);
+            cur.setUTCDate(cur.getUTCDate() + 1);
+          }
         }
       } else if (leave.applicationType === 'Permission') {
-        // Add the permission date
-        const dateStr = new Date(leave.permissionDate).toISOString().split('T')[0];
-        studentLeaveDates.get(studentId).add(dateStr);
+        // Add the permission date in IST
+        const dateStr = toISTDateStr(leave.permissionDate);
+        if (dateStr) studentLeaveDates.get(studentId).add(dateStr);
       }
     });
 
@@ -795,8 +818,8 @@ export const getAttendanceForDateRange = async (req, res, next) => {
       
       const studentId = att.student._id.toString();
       const leaveDates = studentLeaveDates.get(studentId);
-      const dateStr = new Date(att.date).toISOString().split('T')[0];
-      const isOnLeave = leaveDates && leaveDates.has(dateStr);
+      const dateStr = toISTDateStr(att.date);
+      const isOnLeave = Boolean(dateStr && leaveDates && leaveDates.has(dateStr));
       
       return {
         ...att.toObject(),
@@ -815,6 +838,12 @@ export const getAttendanceForDateRange = async (req, res, next) => {
     if (academicYear) {
       const result = await fetchStudentsForAcademicYear({
         academicYear,
+        filters: {
+          gender,
+          category: req.query.category,
+          roomNumber: req.query.roomNumber,
+          hostel
+        },
         page: 1,
         limit: 1000000,
         skipEnrichment: true,
@@ -1438,8 +1467,12 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
       throw createError(400, 'Start date and end date are required');
     }
 
-    const start = normalizeDate(new Date(startDate));
-    const end = normalizeDate(new Date(endDate));
+    const start = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate))
+      ? getISTStartOfDay(String(startDate))
+      : normalizeDate(new Date(startDate));
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate))
+      ? getISTEndOfDay(String(endDate))
+      : new Date(normalizeDate(new Date(endDate)).getTime() + 24 * 60 * 60 * 1000 - 1);
 
     if (start > end) {
       throw createError(400, 'Start date cannot be after end date');
@@ -1544,18 +1577,21 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
       }
       
       if (leave.applicationType === 'Leave') {
-        // Add all dates in the leave period
-        const currentDate = new Date(leave.startDate);
-        const endDate = new Date(leave.endDate);
-        while (currentDate <= endDate) {
-          const dateStr = currentDate.toISOString().split('T')[0];
-          studentLeaveDates.get(studentId).add(dateStr);
-          currentDate.setDate(currentDate.getDate() + 1);
+        // Add all IST dates in the leave period
+        const startStr = toISTDateStr(leave.startDate);
+        const endStr = toISTDateStr(leave.endDate);
+        if (startStr && endStr) {
+          const cur = new Date(`${startStr}T00:00:00.000Z`);
+          const endD = new Date(`${endStr}T00:00:00.000Z`);
+          while (cur <= endD) {
+            studentLeaveDates.get(studentId).add(cur.toISOString().split('T')[0]);
+            cur.setUTCDate(cur.getUTCDate() + 1);
+          }
         }
       } else if (leave.applicationType === 'Permission') {
-        // Add the permission date
-        const dateStr = new Date(leave.permissionDate).toISOString().split('T')[0];
-        studentLeaveDates.get(studentId).add(dateStr);
+        // Add the permission date in IST
+        const dateStr = toISTDateStr(leave.permissionDate);
+        if (dateStr) studentLeaveDates.get(studentId).add(dateStr);
       }
     });
 
@@ -1573,8 +1609,8 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
       
       const studentId = att.student._id.toString();
       const leaveDates = studentLeaveDates.get(studentId);
-      const dateStr = new Date(att.date).toISOString().split('T')[0];
-      const isOnLeave = leaveDates && leaveDates.has(dateStr);
+      const dateStr = toISTDateStr(att.date);
+      const isOnLeave = Boolean(dateStr && leaveDates && leaveDates.has(dateStr));
       
       let status;
       if (isOnLeave) {
@@ -2059,8 +2095,8 @@ export const generateAttendanceReport = async (req, res, next) => {
       
       const studentId = att.student._id.toString();
       const leaveDates = studentLeaveDates.get(studentId);
-      const dateStr = new Date(att.date).toISOString().split('T')[0];
-      const isOnLeave = leaveDates && leaveDates.has(dateStr);
+      const dateStr = toISTDateStr(att.date);
+      const isOnLeave = Boolean(dateStr && leaveDates && leaveDates.has(dateStr));
       
       return {
         ...att.toObject(),

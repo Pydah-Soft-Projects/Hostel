@@ -1513,6 +1513,10 @@ const ElectricityBills = () => {
                     (sum, s) => sum + (s.billingDays ?? totalDaysInMonth),
                     0
                   );
+                  const totalAttendanceDays = eligibleStudents.reduce(
+                    (sum, s) => sum + Math.max(0, Number(s.attendanceDays) || 0),
+                    0
+                  );
 
                   if (eligibleStudents.length === 0) {
                     return (
@@ -1526,25 +1530,27 @@ const ElectricityBills = () => {
                     <>
                       {occupantsModal.previewTotalAmount !== null && (
                         <p className="mb-3 text-[11px] text-gray-500">
-                          {hasNewJoiningInModal
-                            ? 'Split by billing days (mid-month joiners/leavers pay for occupied days).'
-                            : 'Equal split among occupants.'}
+                          {totalAttendanceDays > 0
+                            ? `Split by attendance days (${totalAttendanceDays} total attendance days).`
+                            : hasNewJoiningInModal
+                              ? 'No attendance marked yet — falling back to occupied billing days.'
+                              : 'No attendance marked yet — falling back to equal split among occupants.'}
                         </p>
                       )}
                       <ul className="divide-y divide-gray-100">
                         {eligibleStudents.map((s) => {
                           const billingDays = s.billingDays ?? totalDaysInMonth;
+                          const attDays = Math.max(0, Number(s.attendanceDays) || 0);
                           let calculatedShare = 0;
                           if (occupantsModal.previewTotalAmount !== null) {
-                            if (hasNewJoiningInModal) {
-                              if (totalBillingDays > 0) {
-                                const costPerDay = occupantsModal.previewTotalAmount / totalBillingDays;
-                                calculatedShare = Math.round(billingDays * costPerDay);
-                              } else {
-                                calculatedShare = Math.round(
-                                  occupantsModal.previewTotalAmount / eligibleStudents.length
-                                );
-                              }
+                            if (totalAttendanceDays > 0) {
+                              calculatedShare = Math.round(
+                                attDays * (occupantsModal.previewTotalAmount / totalAttendanceDays)
+                              );
+                            } else if (hasNewJoiningInModal && totalBillingDays > 0) {
+                              calculatedShare = Math.round(
+                                billingDays * (occupantsModal.previewTotalAmount / totalBillingDays)
+                              );
                             } else {
                               calculatedShare = Math.round(
                                 occupantsModal.previewTotalAmount / eligibleStudents.length

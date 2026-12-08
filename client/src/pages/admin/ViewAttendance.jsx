@@ -79,6 +79,7 @@ const ViewAttendance = ({ onStatsUpdate }) => {
     }));
   };
   const [summaryGroupBy, setSummaryGroupBy] = useState('college');
+  const [selectedMonth, setSelectedMonth] = useState('');
   const [dateRange, setDateRange] = useState({
     startDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     endDate: new Date().toISOString().split('T')[0]
@@ -89,8 +90,14 @@ const ViewAttendance = ({ onStatsUpdate }) => {
     branch: '',
     gender: '',
     status: '',
-    academicYear: ''
+    academicYear: '',
+    hostel: '',
+    category: '',
+    roomNumber: ''
   });
+  const [hostels, setHostels] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [rooms, setRooms] = useState([]);
   // Live = active students (no AY); AY Wise = selected academic year roster
   const [analyticsMode, setAnalyticsMode] = useState('live');
   const [showMobileFilters, setShowMobileFilters] = useState(false);
@@ -130,6 +137,50 @@ const ViewAttendance = ({ onStatsUpdate }) => {
   };
 
   useEffect(() => {
+    const fetchHostels = async () => {
+      try {
+        const res = await api.get('/api/hostels');
+        if (res.data?.success) {
+          setHostels(res.data.data || []);
+        }
+      } catch (error) {
+        console.error('Error fetching hostels:', error);
+      }
+    };
+    fetchHostels();
+  }, []);
+
+  useEffect(() => {
+    if (!filters.hostel) {
+      setCategories([]);
+      setRooms([]);
+      return;
+    }
+    const fetchCategoriesAndRooms = async () => {
+      try {
+        const [catRes, roomRes] = await Promise.all([
+          api.get(`/api/hostels/${filters.hostel}/categories`),
+          api.get('/api/admin/rooms', {
+            params: {
+              hostel: filters.hostel,
+              ...(filters.category ? { category: filters.category } : {})
+            }
+          })
+        ]);
+        if (catRes.data?.success) {
+          setCategories(catRes.data.data || []);
+        }
+        if (roomRes.data?.success) {
+          setRooms(roomRes.data.data?.rooms || roomRes.data.data || []);
+        }
+      } catch (error) {
+        console.error('Error fetching categories/rooms:', error);
+      }
+    };
+    fetchCategoriesAndRooms();
+  }, [filters.hostel, filters.category]);
+
+  useEffect(() => {
     if (viewMode === 'date') {
       fetchAttendanceForDate();
     } else {
@@ -139,13 +190,19 @@ const ViewAttendance = ({ onStatsUpdate }) => {
 
   const buildFilterParams = (base = {}) => {
     const params = new URLSearchParams(base);
-    const { studentId, course, branch, gender, status } = debouncedFilters;
+    const { studentId, course, branch, gender, status, hostel, category, roomNumber } = debouncedFilters;
 
     if (studentId?.trim()) params.set('studentId', studentId.trim());
     if (course) params.set('course', course);
     if (branch) params.set('branch', branch);
     if (gender) params.set('gender', gender);
     if (status) params.set('status', status);
+    if (hostel) params.set('hostel', hostel);
+    if (category) {
+      const selectedCat = categories.find(c => c._id === category);
+      params.set('category', selectedCat?.name || category);
+    }
+    if (roomNumber) params.set('roomNumber', roomNumber);
     // Use live filters.academicYear so Live↔AY toggles apply immediately (not after debounce)
     if (analyticsMode === 'ay' && filters.academicYear) {
       params.set('academicYear', filters.academicYear);
@@ -219,7 +276,54 @@ const ViewAttendance = ({ onStatsUpdate }) => {
     setFilters(prev => ({
       ...prev,
       [name]: value,
-      ...(name === 'course' ? { branch: '' } : {})
+      ...(name === 'course' ? { branch: '' } : {}),
+      ...(name === 'hostel' ? { category: '', roomNumber: '' } : {}),
+      ...(name === 'category' ? { roomNumber: '' } : {})
+    }));
+  };
+
+  const handleMonthChange = (e) => {
+    const monthVal = e.target.value;
+    setSelectedMonth(monthVal);
+    if (!monthVal) return;
+    const [yearStr, monthStr] = monthVal.split('-');
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10);
+    if (!year || !month) return;
+    const lastDay = new Date(year, month, 0).getDate();
+    setDateRange({
+      startDate: `${monthVal}-01`,
+      endDate: `${monthVal}-${String(lastDay).padStart(2, '0')}`
+    });
+  };
+
+  const handleDateRangeFieldChange = (field, value) => {
+    setSelectedMonth('');
+    setDateRange(prev => ({ ...prev, [field]: value }));
+  };
+
+  const hasActiveFilters = Boolean(
+    filters.studentId ||
+    filters.course ||
+    filters.branch ||
+    filters.gender ||
+    filters.status ||
+    filters.hostel ||
+    filters.category ||
+    filters.roomNumber
+  );
+
+  const handleResetFilters = () => {
+    setFilters(prev => ({
+      studentId: '',
+      course: '',
+      branch: '',
+      gender: '',
+      status: '',
+      academicYear: prev.academicYear,
+      hostel: '',
+      category: '',
+      roomNumber: ''
     }));
   };
 
@@ -283,6 +387,13 @@ const ViewAttendance = ({ onStatsUpdate }) => {
     return 'N/A';
   };
 
+  const toISTDateStr = (d) => {
+    if (!d) return null;
+    const dt = new Date(d);
+    if (Number.isNaN(dt.getTime())) return null;
+    return new Date(dt.getTime() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
+  };
+
   // Organize attendance data by student for date range view
   const organizeAttendanceByStudent = (attendanceData, startDate, endDate) => {
     const dateStrings = (() => {
@@ -305,7 +416,7 @@ const ViewAttendance = ({ onStatsUpdate }) => {
       const studentId = record.student?._id;
       if (!studentId) return;
 
-      const dateStr = record.date ? new Date(record.date).toISOString().split('T')[0] : null;
+      const dateStr = toISTDateStr(record.date);
       if (!dateStr) return;
 
       if (!studentMap.has(studentId)) {
@@ -317,6 +428,7 @@ const ViewAttendance = ({ onStatsUpdate }) => {
             presentDays: 0,
             absentDays: 0,
             partialDays: 0,
+            leaveDays: 0,
             attendancePercentage: 0
           }
         });
@@ -336,6 +448,7 @@ const ViewAttendance = ({ onStatsUpdate }) => {
       let presentDays = 0;
       let absentDays = 0;
       let partialDays = 0;
+      let leaveDays = 0;
 
       studentData.attendanceRecords = dateStrings.map(dateStr => {
         const existing = perStudentMap.get(dateStr);
@@ -362,14 +475,17 @@ const ViewAttendance = ({ onStatsUpdate }) => {
         if (status === 'Present') presentDays++;
         else if (status === 'Absent') absentDays++;
         else if (status === 'Partial') partialDays++;
+        else if (status === 'On Leave') leaveDays++;
       });
 
+      const eligibleDays = Math.max(dateCount - leaveDays, 0);
       const effectivePresentDays = presentDays + (partialDays * 0.33);
       studentData.summary.presentDays = presentDays;
       studentData.summary.absentDays = absentDays;
       studentData.summary.partialDays = partialDays;
-      studentData.summary.attendancePercentage = dateCount > 0
-        ? Math.round((effectivePresentDays / dateCount) * 100)
+      studentData.summary.leaveDays = leaveDays;
+      studentData.summary.attendancePercentage = eligibleDays > 0
+        ? Math.round((effectivePresentDays / eligibleDays) * 100)
         : 0;
     });
 
@@ -694,10 +810,6 @@ const ViewAttendance = ({ onStatsUpdate }) => {
     }
   };
 
-  if (loading) {
-    return <LoadingSpinner />;
-  }
-
   return (
     <div className="p-3 sm:p-4 lg:p-6">
       {/* Action Controls */}
@@ -762,14 +874,19 @@ const ViewAttendance = ({ onStatsUpdate }) => {
       )}
 
       {/* Mobile Filter Toggle */}
-      <div className="lg:hidden mb-4">
+      <div className="lg:hidden mb-3">
         <button
           onClick={() => setShowMobileFilters(prev => !prev)}
-          className="w-full bg-white rounded-lg shadow-sm border border-gray-100 p-3 flex items-center justify-between"
+          className="w-full bg-white rounded-lg shadow-sm border border-gray-200 p-3 flex items-center justify-between"
         >
           <div className="flex items-center gap-2">
             <FunnelIcon className="w-4 h-4 text-blue-600" />
-            <span className="text-sm font-medium text-gray-900">Filters</span>
+            <span className="text-sm font-medium text-gray-900">Filters &amp; Date Range</span>
+            {hasActiveFilters && (
+              <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-blue-100 text-blue-700 rounded-full">
+                Active
+              </span>
+            )}
           </div>
           <svg
             className={`w-4 h-4 text-gray-500 transition-transform duration-200 ${showMobileFilters ? 'rotate-180' : ''}`}
@@ -780,347 +897,283 @@ const ViewAttendance = ({ onStatsUpdate }) => {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
           </svg>
         </button>
-
-        {/* Mobile Filters Panel */}
-        {showMobileFilters && (
-          <div className="mt-2 bg-white rounded-lg shadow-sm border border-gray-100 p-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
-              <div>
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Start Date</label>
-                <input
-                  type="date"
-                  value={dateRange.startDate}
-                  onChange={(e) => setDateRange(prev => ({ ...prev, startDate: e.target.value }))}
-                  className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">End Date</label>
-                <input
-                  type="date"
-                  value={dateRange.endDate}
-                  onChange={(e) => setDateRange(prev => ({ ...prev, endDate: e.target.value }))}
-                  className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-                />
-              </div>
-            </div>
-
-            {/* Additional Filters */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
-                  Roster mode
-                  {analyticsMode === 'ay' && filters.academicYear ? (
-                    <span className="ml-1 text-blue-700 font-medium">· {filters.academicYear}</span>
-                  ) : (
-                    <span className="ml-1 text-green-700 font-medium">· Live</span>
-                  )}
-                </label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative grid grid-cols-2 items-center bg-gray-200/80 p-1 rounded-xl w-full max-w-[16rem] border border-gray-300/60 shadow-inner">
-                    <motion.div
-                      className="absolute top-1 bottom-1 bg-blue-600 rounded-lg shadow-md"
-                      initial={false}
-                      animate={{
-                        left: analyticsMode === 'live' ? '4px' : 'calc(50% + 2px)',
-                        width: 'calc(50% - 6px)'
-                      }}
-                      transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleAnalyticsModeChange('live')}
-                      className={`relative z-10 py-1.5 text-xs font-medium text-center transition-colors duration-200 select-none ${
-                        analyticsMode === 'live' ? 'text-white' : 'text-gray-700'
-                      }`}
-                    >
-                      Live
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleAnalyticsModeChange('ay')}
-                      className={`relative z-10 py-1.5 text-xs font-medium text-center transition-colors duration-200 select-none ${
-                        analyticsMode === 'ay' ? 'text-white' : 'text-gray-700'
-                      }`}
-                    >
-                      AY Wise
-                    </button>
-                  </div>
-                  <select
-                    name="academicYear"
-                    value={filters.academicYear}
-                    onChange={handleFilterChange}
-                    disabled={analyticsMode === 'live'}
-                    className={`flex-1 min-w-[8rem] px-2 sm:px-3 py-1.5 sm:py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm ${
-                      analyticsMode === 'live'
-                        ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed opacity-60'
-                        : 'border-gray-300 bg-white'
-                    }`}
-                    title={analyticsMode === 'live' ? 'Switch to AY Wise to select academic year' : 'Select Academic Year'}
-                  >
-                    {generateAcademicYears().map(year => (
-                      <option key={year} value={year}>{year}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Status</label>
-                <select
-                  name="status"
-                  value={filters.status}
-                  onChange={handleFilterChange}
-                  className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-                >
-                  <option value="">All Status</option>
-                  <option value="Present">Present</option>
-                  <option value="Partial">Partial</option>
-                  <option value="Absent">Absent</option>
-                  <option value="On Leave">On Leave</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Course</label>
-                <select
-                  name="course"
-                  value={filters.course}
-                  onChange={handleFilterChange}
-                  className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-                >
-                  <option value="">All Courses</option>
-                  {courses.map(course => (
-                    <option key={course._id} value={course._id}>{course.name} ({course.code})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Branch</label>
-                <select
-                  name="branch"
-                  value={filters.branch}
-                  onChange={handleFilterChange}
-                  className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-                >
-                  <option value="">All Branches</option>
-                  {filteredBranches.map(branch => (
-                    <option key={branch._id} value={branch._id}>{branch.name} ({branch.code})</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Gender</label>
-                <select
-                  name="gender"
-                  value={filters.gender}
-                  onChange={handleFilterChange}
-                  className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-                >
-                  <option value="">All</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Search student</label>
-                <input
-                  type="text"
-                  name="studentId"
-                  value={filters.studentId}
-                  onChange={handleFilterChange}
-                  placeholder="Name, roll no, or admission no"
-                  className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-                />
-              </div>
-            </div>
-
-            {/* PDF Generation Button for Mobile */}
-            <div className="mt-3 pt-3 border-t border-gray-200">
-              <button
-                onClick={generateExcel}
-                disabled={generatingExcel || attendance.length === 0}
-                className={`w-full flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${generatingExcel || attendance.length === 0
-                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                    : 'bg-green-600 text-white hover:bg-green-700'
-                  }`}
-                title={attendance.length === 0 ? 'No data to generate report' : 'Generate Excel Report'}
-              >
-                {generatingExcel ? (
-                  <LoadingSpinner size="sm" />
-                ) : (
-                  <DocumentArrowDownIcon className="w-4 h-4 sm:w-5 sm:h-5" />
-                )}
-                {generatingExcel ? 'Generating Excel...' : 'Generate Excel Report'}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Desktop Controls */}
+      {/* Responsive Controls (Mobile collapsible + Desktop always visible) */}
       <motion.div
-        initial={{ opacity: 0, y: -20 }}
+        initial={{ opacity: 0, y: -12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="hidden lg:block bg-white rounded-lg shadow-sm p-3 sm:p-4 lg:p-6 mb-4 sm:mb-6"
+        transition={{ delay: 0.1 }}
+        className={`${showMobileFilters ? 'block' : 'hidden'} lg:block bg-white rounded-lg shadow-sm border border-gray-100 p-3 sm:p-4 lg:p-5 mb-4 sm:mb-6`}
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 mb-3 sm:mb-4">
-          <div>
-            <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Start Date</label>
-            <input
-              type="date"
-              value={dateRange.startDate}
-              onChange={(e) => setDateRange(prev => ({ ...prev, startDate: e.target.value }))}
-              className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">End Date</label>
-            <input
-              type="date"
-              value={dateRange.endDate}
-              onChange={(e) => setDateRange(prev => ({ ...prev, endDate: e.target.value }))}
-              className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-            />
+        <div className="space-y-4">
+          {/* Row 1: Month Picker, Start Date, End Date, Roster Mode */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 sm:gap-4 items-end">
+            <div className="lg:col-span-3">
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">
+                Month <span className="text-[11px] font-normal text-gray-400">(Quick select)</span>
+              </label>
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={handleMonthChange}
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              />
+            </div>
+
+            <div className="lg:col-span-2">
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Start Date</label>
+              <input
+                type="date"
+                value={dateRange.startDate}
+                onChange={(e) => handleDateRangeFieldChange('startDate', e.target.value)}
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              />
+            </div>
+
+            <div className="lg:col-span-2">
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">End Date</label>
+              <input
+                type="date"
+                value={dateRange.endDate}
+                onChange={(e) => handleDateRangeFieldChange('endDate', e.target.value)}
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-5">
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">
+                Roster mode
+                {analyticsMode === 'ay' && filters.academicYear ? (
+                  <span className="ml-1 text-blue-700 font-medium">· {filters.academicYear}</span>
+                ) : (
+                  <span className="ml-1 text-green-700 font-medium">· Live</span>
+                )}
+              </label>
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                <div className="relative grid grid-cols-2 items-center bg-gray-200/80 p-1 rounded-xl flex-1 min-w-[11rem] border border-gray-300/60 shadow-inner">
+                  <motion.div
+                    className="absolute top-1 bottom-1 bg-blue-600 rounded-lg shadow-md"
+                    initial={false}
+                    animate={{
+                      left: analyticsMode === 'live' ? '4px' : 'calc(50% + 2px)',
+                      width: 'calc(50% - 6px)'
+                    }}
+                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleAnalyticsModeChange('live')}
+                    className={`relative z-10 py-1.5 text-xs sm:text-sm font-medium text-center transition-colors duration-200 select-none ${
+                      analyticsMode === 'live' ? 'text-white' : 'text-gray-700 hover:text-gray-900'
+                    }`}
+                  >
+                    Live
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAnalyticsModeChange('ay')}
+                    className={`relative z-10 py-1.5 text-xs sm:text-sm font-medium text-center transition-colors duration-200 select-none ${
+                      analyticsMode === 'ay' ? 'text-white' : 'text-gray-700 hover:text-gray-900'
+                    }`}
+                  >
+                    AY Wise
+                  </button>
+                </div>
+                <select
+                  name="academicYear"
+                  value={filters.academicYear}
+                  onChange={handleFilterChange}
+                  disabled={analyticsMode === 'live'}
+                  className={`w-36 shrink-0 px-2.5 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm ${
+                    analyticsMode === 'live'
+                      ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed opacity-60'
+                      : 'border-gray-300 bg-white'
+                  }`}
+                  title={analyticsMode === 'live' ? 'Switch to AY Wise to select academic year' : 'Select Academic Year'}
+                >
+                  {generateAcademicYears().map(year => (
+                    <option key={year} value={year}>{year}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
           </div>
 
-          {/* Live / AY Wise */}
-          <div className="sm:col-span-2 lg:col-span-1">
-            <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">
-              Roster mode
-              {analyticsMode === 'ay' && filters.academicYear ? (
-                <span className="ml-1 text-blue-700 font-medium">· {filters.academicYear}</span>
-              ) : (
-                <span className="ml-1 text-green-700 font-medium">· Live</span>
-              )}
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative grid grid-cols-2 items-center bg-gray-200/80 p-1 rounded-xl w-56 sm:w-64 border border-gray-300/60 shadow-inner">
-                <motion.div
-                  className="absolute top-1 bottom-1 bg-blue-600 rounded-lg shadow-md"
-                  initial={false}
-                  animate={{
-                    left: analyticsMode === 'live' ? '4px' : 'calc(50% + 2px)',
-                    width: 'calc(50% - 6px)'
-                  }}
-                  transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                />
-                <button
-                  type="button"
-                  onClick={() => handleAnalyticsModeChange('live')}
-                  className={`relative z-10 py-1.5 text-xs sm:text-sm font-medium text-center transition-colors duration-200 select-none ${
-                    analyticsMode === 'live' ? 'text-white' : 'text-gray-700 hover:text-gray-900'
-                  }`}
-                >
-                  Live
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAnalyticsModeChange('ay')}
-                  className={`relative z-10 py-1.5 text-xs sm:text-sm font-medium text-center transition-colors duration-200 select-none ${
-                    analyticsMode === 'ay' ? 'text-white' : 'text-gray-700 hover:text-gray-900'
-                  }`}
-                >
-                  AY Wise
-                </button>
-              </div>
+          {/* Row 2: Hostel -> Category -> Room */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 pt-3 border-t border-gray-100">
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Hostel</label>
               <select
-                name="academicYear"
-                value={filters.academicYear}
+                name="hostel"
+                value={filters.hostel}
                 onChange={handleFilterChange}
-                disabled={analyticsMode === 'live'}
-                className={`px-2 sm:px-3 py-1.5 sm:py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm ${
-                  analyticsMode === 'live'
-                    ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed opacity-60'
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              >
+                <option value="">All Hostels</option>
+                {hostels.map(h => (
+                  <option key={h._id} value={h._id}>
+                    {h.name}{h.code ? ` (${h.code})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Category</label>
+              <select
+                name="category"
+                value={filters.category}
+                onChange={handleFilterChange}
+                disabled={!filters.hostel}
+                className={`w-full px-2.5 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm ${
+                  !filters.hostel
+                    ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
                     : 'border-gray-300 bg-white'
                 }`}
-                title={analyticsMode === 'live' ? 'Switch to AY Wise to select academic year' : 'Select Academic Year'}
               >
-                {generateAcademicYears().map(year => (
-                  <option key={year} value={year}>{year}</option>
+                <option value="">All Categories</option>
+                {categories.map(cat => (
+                  <option key={cat._id} value={cat._id}>
+                    {cat.name}{cat.code ? ` (${cat.code})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Room</label>
+              <select
+                name="roomNumber"
+                value={filters.roomNumber}
+                onChange={handleFilterChange}
+                disabled={!filters.hostel}
+                className={`w-full px-2.5 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm ${
+                  !filters.hostel
+                    ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
+                    : 'border-gray-300 bg-white'
+                }`}
+              >
+                <option value="">All Rooms</option>
+                {rooms.map(r => (
+                  <option key={r._id} value={r.roomNumber}>
+                    Room {r.roomNumber}
+                  </option>
                 ))}
               </select>
             </div>
           </div>
 
-        </div>
+          {/* Row 3: Status, Course, Branch, Gender, Search Student */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 pt-3 border-t border-gray-100">
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Status</label>
+              <select
+                name="status"
+                value={filters.status}
+                onChange={handleFilterChange}
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              >
+                <option value="">All Status</option>
+                <option value="Present">Present</option>
+                <option value="Partial">Partial</option>
+                <option value="Absent">Absent</option>
+                <option value="On Leave">On Leave</option>
+              </select>
+            </div>
 
-        {/* Additional Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-5 gap-3 sm:gap-4">
-          <div>
-            <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Status</label>
-            <select
-              name="status"
-              value={filters.status}
-              onChange={handleFilterChange}
-              className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-            >
-              <option value="">All Status</option>
-              <option value="Present">Present</option>
-              <option value="Partial">Partial</option>
-              <option value="Absent">Absent</option>
-              <option value="On Leave">On Leave</option>
-            </select>
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Course</label>
+              <select
+                name="course"
+                value={filters.course}
+                onChange={handleFilterChange}
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              >
+                <option value="">All Courses</option>
+                {courses.map(course => (
+                  <option key={course._id} value={course._id}>{course.name} ({course.code})</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Branch</label>
+              <select
+                name="branch"
+                value={filters.branch}
+                onChange={handleFilterChange}
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              >
+                <option value="">All Branches</option>
+                {filteredBranches.map(branch => (
+                  <option key={branch._id} value={branch._id}>{branch.name} ({branch.code})</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Gender</label>
+              <select
+                name="gender"
+                value={filters.gender}
+                onChange={handleFilterChange}
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              >
+                <option value="">All</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">Search student</label>
+              <input
+                type="text"
+                name="studentId"
+                value={filters.studentId}
+                onChange={handleFilterChange}
+                placeholder="Name, roll no, or admission no"
+                className="w-full px-2.5 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm bg-white"
+              />
+            </div>
           </div>
 
-          <div>
-            <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Course</label>
-            <select
-              name="course"
-              value={filters.course}
-              onChange={handleFilterChange}
-              className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-            >
-              <option value="">All Courses</option>
-              {courses.map(course => (
-                <option key={course._id} value={course._id}>{course.name} ({course.code})</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Branch</label>
-            <select
-              name="branch"
-              value={filters.branch}
-              onChange={handleFilterChange}
-              className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-            >
-              <option value="">All Branches</option>
-              {filteredBranches.map(branch => (
-                <option key={branch._id} value={branch._id}>{branch.name} ({branch.code})</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Gender</label>
-            <select
-              name="gender"
-              value={filters.gender}
-              onChange={handleFilterChange}
-              className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-            >
-              <option value="">All</option>
-              <option value="Male">Male</option>
-              <option value="Female">Female</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1 sm:mb-2">Search student</label>
-            <input
-              type="text"
-              name="studentId"
-              value={filters.studentId}
-              onChange={handleFilterChange}
-              placeholder="Name, roll no, or admission no"
-              className="w-full px-2 sm:px-3 py-1.5 sm:py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs sm:text-sm"
-            />
-          </div>
+          {/* Footer actions: Reset Filters + Mobile Excel Export */}
+          {(hasActiveFilters || true) && (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2">
+              <div>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors"
+                  >
+                    <XMarkIcon className="w-3.5 h-3.5" />
+                    Reset Filters
+                  </button>
+                )}
+              </div>
+              <div className="lg:hidden">
+                <button
+                  onClick={generateExcel}
+                  disabled={generatingExcel || attendance.length === 0}
+                  className={`w-full sm:w-auto flex items-center justify-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors ${generatingExcel || attendance.length === 0
+                      ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                      : 'bg-green-600 text-white hover:bg-green-700'
+                    }`}
+                  title={attendance.length === 0 ? 'No data to generate report' : 'Generate Excel Report'}
+                >
+                  {generatingExcel ? (
+                    <LoadingSpinner size="sm" />
+                  ) : (
+                    <DocumentArrowDownIcon className="w-4 h-4 sm:w-5 sm:h-5" />
+                  )}
+                  {generatingExcel ? 'Generating Excel...' : 'Generate Excel Report'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </motion.div>
 
@@ -1129,16 +1182,48 @@ const ViewAttendance = ({ onStatsUpdate }) => {
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3 }}
-        className="bg-white rounded-lg shadow-sm overflow-hidden"
+        className="relative bg-white rounded-lg shadow-sm overflow-hidden"
       >
+        {loading && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/75 backdrop-blur-[1px]">
+            <div className="flex flex-col items-center gap-2">
+              <LoadingSpinner size="md" />
+              <span className="text-xs font-medium text-gray-600">Loading attendance...</span>
+            </div>
+          </div>
+        )}
         <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-gray-200 flex items-center justify-end">
-          <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1" aria-label="Attendance abstract grouping">
-            <span className="px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium bg-white text-blue-700 shadow-sm">
+          <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1" role="tablist" aria-label="Attendance view">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={summaryGroupBy === 'college'}
+              onClick={() => setSummaryGroupBy('college')}
+              className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
+                summaryGroupBy === 'college'
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
               College-wise
-            </span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={summaryGroupBy === 'list'}
+              onClick={() => setSummaryGroupBy('list')}
+              className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
+                summaryGroupBy === 'list'
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              List
+            </button>
           </div>
         </div>
 
+        {summaryGroupBy === 'college' && (
         <div className="px-3 sm:px-6 py-4 border-b border-gray-200 bg-gray-50/70">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1 mb-3">
             <div>
@@ -1231,6 +1316,7 @@ const ViewAttendance = ({ onStatsUpdate }) => {
             </p>
           )}
         </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200">
@@ -1288,6 +1374,11 @@ const ViewAttendance = ({ onStatsUpdate }) => {
                       <XMarkIcon className="w-3 h-3 sm:w-4 sm:h-4 inline mr-1" />
                       <span className="hidden sm:inline">Absent Days</span>
                       <span className="sm:hidden">Absent</span>
+                    </th>
+                    <th className="px-2 sm:px-6 py-2 sm:py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      <CalendarIcon className="w-3 h-3 sm:w-4 sm:h-4 inline mr-1" />
+                      <span className="hidden sm:inline">Leave Days</span>
+                      <span className="sm:hidden">Leave</span>
                     </th>
                     <th className="px-2 sm:px-6 py-2 sm:py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
                       <ChartBarIcon className="w-3 h-3 sm:w-4 sm:h-4 inline mr-1" />
@@ -1437,6 +1528,13 @@ const ViewAttendance = ({ onStatsUpdate }) => {
                         </td>
 
                         <td className="px-2 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-center">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium text-blue-600 bg-blue-50">
+                            <CalendarIcon className="w-3 h-3 mr-1" />
+                            {summary.leaveDays || 0}
+                          </span>
+                        </td>
+
+                        <td className="px-2 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-center">
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${getPercentageColor(summary.attendancePercentage)}`}>
                             {getPercentageIcon(summary.attendancePercentage)}
                             <span className="ml-1">{summary.attendancePercentage}%</span>
@@ -1463,7 +1561,7 @@ const ViewAttendance = ({ onStatsUpdate }) => {
                           initial={false}
                           className="bg-gray-50"
                         >
-                          <td colSpan="7" className="px-3 sm:px-6 py-3 sm:py-4">
+                          <td colSpan="8" className="px-3 sm:px-6 py-3 sm:py-4">
                             <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4">
                               <h4 className="text-xs sm:text-sm font-medium text-gray-900 mb-2 sm:mb-3">Daily Attendance Details</h4>
                               <div className="overflow-x-auto">
@@ -1542,11 +1640,14 @@ const ViewAttendance = ({ onStatsUpdate }) => {
           </table>
         </div>
 
-        {attendance.length === 0 && (
+        {!loading && attendance.length === 0 && (
           <div className="text-center py-12">
             <UserGroupIcon className="w-12 h-12 text-gray-400 mx-auto mb-4" />
             <p className="text-gray-500">No attendance records found for the selected criteria.</p>
           </div>
+        )}
+        {loading && attendance.length === 0 && (
+          <div className="py-16" />
         )}
       </motion.div>
     </div>
