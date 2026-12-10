@@ -46,6 +46,8 @@ const DashboardHome = lazy(() => import('./pages/admin/DashboardHome'));
 const PollManagement = lazy(() => import('./pages/admin/PollManagement'));
 const RoomManagement = lazy(() => import('./pages/admin/RoomManagement'));
 const ElectricityBills = lazy(() => import('./pages/admin/ElectricityBills'));
+const GeneratorBillPage = lazy(() => import('./pages/admin/GeneratorBillPage'));
+const RoomElectricitySettings = lazy(() => import('./pages/admin/RoomElectricitySettings'));
 const LeaveManagement = lazy(() => import('./pages/admin/LeaveManagement'));
 const MemberManagement = lazy(() => import('./pages/admin/MemberManagement'));
 const AdminManagement = lazy(() => import('./pages/admin/AdminManagement'));
@@ -216,6 +218,16 @@ function App() {
                   <Route path="rooms/electricity" element={
                     <ProtectedSection permission="room_management" sectionName="Electricity Bills">
                       <ElectricityBills />
+                    </ProtectedSection>
+                  } />
+                  <Route path="rooms/generator" element={
+                    <ProtectedSection permission="room_management" sectionName="Generator Bill">
+                      <GeneratorBillPage />
+                    </ProtectedSection>
+                  } />
+                  <Route path="rooms/settings" element={
+                    <ProtectedSection permission="room_management" sectionName="Rooms Billing Settings">
+                      <RoomElectricitySettings />
                     </ProtectedSection>
                   } />
                   <Route path="rooms" element={<Navigate to="/admin/dashboard/rooms/management" replace />} />

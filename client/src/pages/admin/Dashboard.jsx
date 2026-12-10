@@ -39,6 +39,7 @@ import {
   Coffee,
   SlidersHorizontal,
   Settings,
+  Flame,
   Menu
 } from 'lucide-react';
 import CampoSidebar from '../../components/CampoSidebar';
@@ -56,6 +57,8 @@ import FeeManagement from './FeeManagement';
 import FeatureControls from './FeatureControls';
 import RoomManagement from './RoomManagement';
 import ElectricityBills from './ElectricityBills';
+import GeneratorBillPage from './GeneratorBillPage';
+import RoomElectricitySettings from './RoomElectricitySettings';
 import SecurityDashboard from '../security/SecurityDashboard';
 import SecuritySettings from './SecuritySettings';
 import ResetPassword from './ResetPassword';
@@ -167,6 +170,16 @@ const AdminDashboard = () => {
           name: 'Electricity Bills',
           path: '/admin/dashboard/rooms/electricity',
           icon: 'M13 10V3L4 14h7v7l9-11h-7z'
+        },
+        {
+          name: 'Generator Bill',
+          path: '/admin/dashboard/rooms/generator',
+          icon: 'M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z'
+        },
+        {
+          name: 'Settings',
+          path: '/admin/dashboard/rooms/settings',
+          icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z'
         }
       ]
     },
@@ -422,6 +435,16 @@ const AdminDashboard = () => {
               name: 'Electricity Bills',
               path: '/admin/dashboard/rooms/electricity',
               icon: Zap
+            },
+            {
+              name: 'Generator Bill',
+              path: '/admin/dashboard/rooms/generator',
+              icon: Flame
+            },
+            {
+              name: 'Settings',
+              path: '/admin/dashboard/rooms/settings',
+              icon: Settings
             }
           ]
         },
@@ -882,6 +905,8 @@ const AdminDashboardLayout = () => (
     <Route path="feature-controls" element={<FeatureControls />} />
     <Route path="rooms/management" element={<RoomManagement />} />
     <Route path="rooms/electricity" element={<ElectricityBills />} />
+    <Route path="rooms/generator" element={<GeneratorBillPage />} />
+    <Route path="rooms/settings" element={<RoomElectricitySettings />} />
     <Route path="staff-guests" element={
       <ProtectedSection permission="staff_guests_management" sectionName="Staff/Guests Management">
         <StaffGuestsManagement />

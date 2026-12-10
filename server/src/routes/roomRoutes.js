@@ -20,6 +20,9 @@ import {
   saveElectricitySettings,
   getGeneratorBillForMonth,
   saveGeneratorBillForMonth,
+  addGeneratorDieselEntry,
+  saveGeneratorDieselEntriesBulk,
+  deleteGeneratorDieselEntry,
   getFeeHeadsForElectricity,
   addBulkElectricityBills,
   clearElectricityBillsForMonth,
@@ -132,6 +135,9 @@ router.get('/electricity-settings', adminAuth, getElectricitySettings);
 router.post('/electricity-settings', adminAuth, saveElectricitySettings);
 router.get('/generator-bill', adminAuth, getGeneratorBillForMonth);
 router.post('/generator-bill', adminAuth, saveGeneratorBillForMonth);
+router.post('/generator-bill/entries', adminAuth, addGeneratorDieselEntry);
+router.post('/generator-bill/entries/bulk', adminAuth, saveGeneratorDieselEntriesBulk);
+router.delete('/generator-bill/entries/:entryId', adminAuth, deleteGeneratorDieselEntry);
 router.get('/fee-heads', adminAuth, getFeeHeadsForElectricity);
 
 // Admin electricity bill routes - admin only
@@ -151,6 +157,9 @@ router.get('/warden/:roomId/electricity-bill', wardenAuth, getElectricityBills);
 router.get('/warden/electricity-default-rate', wardenAuth, getDefaultElectricityRate);
 router.get('/warden/generator-bill', wardenAuth, getGeneratorBillForMonth);
 router.post('/warden/generator-bill', wardenAuth, saveGeneratorBillForMonth);
+router.post('/warden/generator-bill/entries', wardenAuth, addGeneratorDieselEntry);
+router.post('/warden/generator-bill/entries/bulk', wardenAuth, saveGeneratorDieselEntriesBulk);
+router.delete('/warden/generator-bill/entries/:entryId', wardenAuth, deleteGeneratorDieselEntry);
 
 // Student electricity bill route - student only
 router.get('/student/electricity-bills', authenticateStudent, getStudentRoomBills);

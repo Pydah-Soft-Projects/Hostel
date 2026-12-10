@@ -18,6 +18,7 @@ import {
   LockClosedIcon
 } from '@heroicons/react/24/outline';
 import LoadingSpinner from '../../components/LoadingSpinner';
+import DieselGeneratorCard from '../../components/DieselGeneratorCard';
 import SEO from '../../components/SEO';
 import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
@@ -65,11 +66,17 @@ const ElectricityBills = () => {
   const [bulkBillData, setBulkBillData] = useState([]);
   const [bulkMonth, setBulkMonth] = useState('');
   const [bulkRate, setBulkRate] = useState('');
+  const [dieselConfig, setDieselConfig] = useState({
+    enabled: false,
+    ratePerLitre: 0
+  });
   const [generatorBill, setGeneratorBill] = useState({
     month: '',
-    dieselLitres: '',
-    perLitreAmount: '',
+    totalHours: 0,
+    dieselLitres: 0,
+    perLitreAmount: 0,
     savedAmount: 0,
+    entries: [],
     updatedAt: null
   });
   const [loadingGeneratorBill, setLoadingGeneratorBill] = useState(false);
@@ -335,7 +342,7 @@ const ElectricityBills = () => {
 
   const fetchGeneratorBill = async (month) => {
     if (!month) {
-      setGeneratorBill({ month: '', dieselLitres: '', perLitreAmount: '', savedAmount: 0, updatedAt: null });
+      setGeneratorBill({ month: '', totalHours: 0, dieselLitres: 0, perLitreAmount: 0, savedAmount: 0, entries: [], updatedAt: null });
       return;
     }
     setLoadingGeneratorBill(true);
@@ -345,12 +352,13 @@ const ElectricityBills = () => {
       });
       if (response.data.success) {
         const data = response.data.data || {};
-        const amount = Number(data.amount) || 0;
         setGeneratorBill({
           month,
-          dieselLitres: data.dieselLitres != null ? String(data.dieselLitres) : '',
-          perLitreAmount: data.perLitreAmount != null ? String(data.perLitreAmount) : '',
-          savedAmount: amount,
+          totalHours: Number(data.totalHours) || 0,
+          dieselLitres: Number(data.dieselLitres) || 0,
+          perLitreAmount: Number(data.perLitreAmount) || 0,
+          savedAmount: Number(data.amount) || 0,
+          entries: Array.isArray(data.entries) ? data.entries : [],
           updatedAt: data.updatedAt || null
         });
       } else {
@@ -358,49 +366,69 @@ const ElectricityBills = () => {
       }
     } catch (error) {
       console.error('Error fetching generator bill:', error);
-      setGeneratorBill({ month, dieselLitres: '', perLitreAmount: '', savedAmount: 0, updatedAt: null });
+      setGeneratorBill({ month, totalHours: 0, dieselLitres: 0, perLitreAmount: 0, savedAmount: 0, entries: [], updatedAt: null });
     } finally {
       setLoadingGeneratorBill(false);
     }
   };
 
-  const handleSaveGeneratorBill = async () => {
+  const handleSaveBulkEntries = async (entries) => {
     if (!bulkMonth) {
       toast.error('Please select a billing month.');
-      return;
+      return false;
     }
-    const litres = Number(generatorBill.dieselLitres);
-    const rate = Number(generatorBill.perLitreAmount);
-    if (Number.isNaN(litres) || litres < 0) {
-      toast.error('Diesel litres must be 0 or more.');
-      return;
-    }
-    if (Number.isNaN(rate) || rate < 0) {
-      toast.error('Per litre amount must be 0 or more.');
-      return;
-    }
-
     setSavingGeneratorBill(true);
     try {
-      const response = await api.post('/api/admin/rooms/warden/generator-bill', {
+      const response = await api.post('/api/admin/rooms/warden/generator-bill/entries/bulk', {
         month: bulkMonth,
-        dieselLitres: litres,
-        perLitreAmount: rate
+        entries
       });
       if (response.data.success) {
         const data = response.data.data || {};
         setGeneratorBill({
           month: bulkMonth,
-          dieselLitres: String(Number(data.dieselLitres) || 0),
-          perLitreAmount: String(Number(data.perLitreAmount) || 0),
+          totalHours: Number(data.totalHours) || 0,
+          dieselLitres: Number(data.dieselLitres) || 0,
+          perLitreAmount: Number(data.perLitreAmount) || 0,
           savedAmount: Number(data.amount) || 0,
+          entries: Array.isArray(data.entries) ? data.entries : [],
           updatedAt: data.updatedAt || null
         });
-        const synced = data.syncQueued
-          ? ' · room bills updating in background'
-          : data.syncedBills != null
-            ? ` · ${data.syncedBills} room bill(s) updated`
-            : '';
+        toast.success(response.data.message || 'Daily generator logs saved.');
+        return true;
+      }
+      throw new Error(response.data.message || 'Failed to save daily logs');
+    } catch (error) {
+      console.error('Error saving generator logs:', error);
+      toast.error(error.response?.data?.message || 'Failed to save daily logs');
+      return false;
+    } finally {
+      setSavingGeneratorBill(false);
+    }
+  };
+
+  const handleSaveOverallLitres = async (dieselLitres, perLitreAmount, entries = null) => {
+    if (!bulkMonth) return;
+    setSavingGeneratorBill(true);
+    try {
+      const response = await api.post('/api/admin/rooms/warden/generator-bill', {
+        month: bulkMonth,
+        dieselLitres,
+        perLitreAmount,
+        ...(Array.isArray(entries) ? { entries } : {})
+      });
+      if (response.data.success) {
+        const data = response.data.data || {};
+        setGeneratorBill({
+          month: bulkMonth,
+          totalHours: Number(data.totalHours) || 0,
+          dieselLitres: Number(data.dieselLitres) || 0,
+          perLitreAmount: Number(data.perLitreAmount) || 0,
+          savedAmount: Number(data.amount) || 0,
+          entries: Array.isArray(data.entries) ? data.entries : [],
+          updatedAt: data.updatedAt || null
+        });
+        const synced = data.syncQueued ? ' · room bills updating in background' : '';
         toast.success(`Generator bill saved (total ₹${Number(data.amount || 0).toFixed(2)})${synced}`);
       } else {
         throw new Error(response.data.message || 'Failed to save generator bill');
@@ -413,8 +441,56 @@ const ElectricityBills = () => {
     }
   };
 
+  const handleDeleteDieselEntry = async (entryId) => {
+    if (!bulkMonth || !entryId) return;
+    setSavingGeneratorBill(true);
+    try {
+      const response = await api.delete(`/api/admin/rooms/warden/generator-bill/entries/${entryId}`, {
+        params: { month: bulkMonth }
+      });
+      if (response.data.success) {
+        const data = response.data.data || {};
+        setGeneratorBill({
+          month: bulkMonth,
+          totalHours: Number(data.totalHours) || 0,
+          dieselLitres: Number(data.dieselLitres) || 0,
+          perLitreAmount: Number(data.perLitreAmount) || 0,
+          savedAmount: Number(data.amount) || 0,
+          entries: Array.isArray(data.entries) ? data.entries : [],
+          updatedAt: data.updatedAt || null
+        });
+        toast.success(response.data.message || 'Diesel entry deleted.');
+      } else {
+        throw new Error(response.data.message || 'Failed to delete diesel entry');
+      }
+    } catch (error) {
+      console.error('Error deleting diesel entry:', error);
+      toast.error(error.response?.data?.message || 'Failed to delete diesel entry');
+    } finally {
+      setSavingGeneratorBill(false);
+    }
+  };
+
+  const fetchWardenElectricitySettings = async () => {
+    try {
+      const res = await api.get('/api/admin/rooms/warden/electricity-default-rate');
+      if (res.data?.success) {
+        setDieselConfig({
+          enabled: Boolean(res.data.dieselBillingEnabled),
+          ratePerLitre: Number(res.data.dieselRatePerLitre) || 0
+        });
+        if (res.data.rate != null && !bulkRate) {
+          setBulkRate(String(res.data.rate));
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching electricity settings:', error);
+    }
+  };
+
   useEffect(() => {
     fetchHostels();
+    fetchWardenElectricitySettings();
   }, []);
 
   useEffect(() => {
@@ -751,61 +827,16 @@ const ElectricityBills = () => {
             {!canManageBills ? <LockClosedIcon className="w-4 h-4 sm:w-5 sm:h-5 mx-auto" /> : (isSavingBulk ? 'Saving...' : 'Save All Bills')}
           </button>
         </div>
-        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">Generator Bill (Hostel)</p>
-              <p className="mt-1 text-xs text-amber-700">
-                Diesel litres × ₹/litre = hostel total, then shared by attendance (same rules as electricity).
-              </p>
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 sm:min-w-[420px]">
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={generatorBill.dieselLitres}
-                onChange={(e) =>
-                  setGeneratorBill((prev) => ({ ...prev, dieselLitres: e.target.value, month: bulkMonth }))
-                }
-                disabled={!bulkMonth || loadingGeneratorBill || savingGeneratorBill}
-                placeholder="Diesel litres"
-                className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs sm:text-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500 disabled:bg-gray-100"
-              />
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={generatorBill.perLitreAmount}
-                onChange={(e) =>
-                  setGeneratorBill((prev) => ({ ...prev, perLitreAmount: e.target.value, month: bulkMonth }))
-                }
-                disabled={!bulkMonth || loadingGeneratorBill || savingGeneratorBill}
-                placeholder="₹ per litre"
-                className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs sm:text-sm focus:border-amber-500 focus:ring-2 focus:ring-amber-500 disabled:bg-gray-100"
-              />
-              <button
-                type="button"
-                onClick={handleSaveGeneratorBill}
-                disabled={!bulkMonth || loadingGeneratorBill || savingGeneratorBill}
-                className={`rounded-lg px-3 py-2 text-xs sm:text-sm font-medium whitespace-nowrap ${
-                  bulkMonth && !loadingGeneratorBill && !savingGeneratorBill
-                    ? 'bg-amber-600 text-white hover:bg-amber-700'
-                    : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                }`}
-              >
-                {savingGeneratorBill ? 'Saving...' : 'Save Generator'}
-              </button>
-            </div>
-          </div>
-          <p className="mt-2 text-xs text-amber-700">
-            {loadingGeneratorBill
-              ? 'Loading generator bill...'
-              : bulkMonth
-                ? `Saved total for ${bulkMonth}: ₹${Number(generatorBill.savedAmount || 0).toFixed(2)} (split across hostel eligible students)`
-                : 'Select a billing month to manage the generator bill.'}
-          </p>
-        </div>
+        <DieselGeneratorCard
+          month={bulkMonth}
+          requireHostel={false}
+          dieselConfig={dieselConfig}
+          generatorBill={generatorBill}
+          loading={loadingGeneratorBill}
+          submitting={savingGeneratorBill}
+          onSaveBulkEntries={handleSaveBulkEntries}
+          onSaveOverallLitres={handleSaveOverallLitres}
+        />
 
         {/* Desktop Table View */}
         <div className="hidden sm:block overflow-x-auto">

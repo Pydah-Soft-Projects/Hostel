@@ -27,6 +27,20 @@ const electricitySettingsSchema = new mongoose.Schema(
       trim: true,
       default: null
     },
+    dieselBillingEnabled: {
+      type: Boolean,
+      default: false
+    },
+    dieselRatePerLitre: {
+      type: Number,
+      min: 0,
+      default: 0
+    },
+    dieselLitresPerHour: {
+      type: Number,
+      min: 0,
+      default: 0
+    },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Admin',

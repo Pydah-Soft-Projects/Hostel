@@ -46,8 +46,10 @@ const resolveGeneratorHostelId = (req) => {
 };
 
 const normalizeGeneratorBill = (generatorBill, month, hostel) => {
+  const entries = Array.isArray(generatorBill?.entries) ? generatorBill.entries : [];
   const dieselLitres = Number(generatorBill?.dieselLitres) || 0;
   const perLitreAmount = Number(generatorBill?.perLitreAmount) || 0;
+  const totalHours = Number(generatorBill?.totalHours) || 0;
   const amount =
     dieselLitres > 0 || perLitreAmount > 0
       ? Math.round(dieselLitres * perLitreAmount * 100) / 100
@@ -55,9 +57,11 @@ const normalizeGeneratorBill = (generatorBill, month, hostel) => {
   return {
     hostel: generatorBill?.hostel?._id || generatorBill?.hostel || hostel || null,
     month: generatorBill?.month || month || null,
+    totalHours,
     dieselLitres,
     perLitreAmount,
     amount,
+    entries,
     updatedAt: generatorBill?.updatedAt || null,
     createdAt: generatorBill?.createdAt || null
   };
@@ -1040,7 +1044,10 @@ export const getDefaultElectricityRate = async (req, res) => {
       rate: settings.defaultRate,
       feeHeadId: settings.feeHeadId || null,
       feeHeadCode: settings.feeHeadCode || null,
-      feeHeadName: settings.feeHeadName || null
+      feeHeadName: settings.feeHeadName || null,
+      dieselBillingEnabled: Boolean(settings.dieselBillingEnabled),
+      dieselRatePerLitre: Number(settings.dieselRatePerLitre) || 0,
+      dieselLitresPerHour: Number(settings.dieselLitresPerHour) || 0
     });
   } catch (error) {
     console.error('Error fetching electricity settings:', error);
@@ -1084,7 +1091,7 @@ export const setDefaultElectricityRate = async (req, res) => {
   }
 };
 
-/** GET electricity settings (rate + mapped fee head) */
+/** GET electricity settings (rate + mapped fee head + diesel config) */
 export const getElectricitySettings = async (req, res) => {
   try {
     const settings = await loadElectricitySettings();
@@ -1094,7 +1101,10 @@ export const getElectricitySettings = async (req, res) => {
         defaultRate: settings.defaultRate,
         feeHeadId: settings.feeHeadId || null,
         feeHeadCode: settings.feeHeadCode || null,
-        feeHeadName: settings.feeHeadName || null
+        feeHeadName: settings.feeHeadName || null,
+        dieselBillingEnabled: Boolean(settings.dieselBillingEnabled),
+        dieselRatePerLitre: Number(settings.dieselRatePerLitre) || 0,
+        dieselLitresPerHour: Number(settings.dieselLitresPerHour) || 0
       }
     });
   } catch (error) {
@@ -1135,13 +1145,16 @@ export const getGeneratorBillForMonth = async (req, res) => {
 export const saveGeneratorBillForMonth = async (req, res) => {
   try {
     await ensureGeneratorBillIndexes();
+    const settings = await loadElectricitySettings();
     const month = String(req.body.month || '').trim();
     const hostel = resolveGeneratorHostelId(req);
 
     const hasDieselLitres = req.body.dieselLitres !== undefined && req.body.dieselLitres !== '';
     const hasPerLitre = req.body.perLitreAmount !== undefined && req.body.perLitreAmount !== '';
     const dieselLitres = hasDieselLitres ? Number(req.body.dieselLitres) : 0;
-    const perLitreAmount = hasPerLitre ? Number(req.body.perLitreAmount) : 0;
+    const perLitreAmount = hasPerLitre
+      ? Number(req.body.perLitreAmount)
+      : Number(settings.dieselRatePerLitre) || 0;
     const legacyAmount = req.body.amount !== undefined ? Number(req.body.amount) : NaN;
 
     let parsedAmount;
@@ -1164,7 +1177,7 @@ export const saveGeneratorBillForMonth = async (req, res) => {
     } else {
       return res.status(400).json({
         success: false,
-        message: 'Provide dieselLitres and perLitreAmount (or legacy amount).'
+        message: 'Provide dieselLitres (and perLitreAmount).'
       });
     }
 
@@ -1182,7 +1195,44 @@ export const saveGeneratorBillForMonth = async (req, res) => {
     }
 
     const actorId = req.admin?._id || req.warden?._id || req.user?._id || null;
+    const actorName = req.admin?.username || req.warden?.username || req.user?.name || '';
     const existing = await GeneratorBill.findOne({ month, hostel });
+
+    // If daily ON/OFF entries are included in the same save, normalize and persist them too
+    let nextEntries = null;
+    let nextTotalHours = null;
+    if (Array.isArray(req.body.entries)) {
+      nextEntries = [];
+      for (const item of req.body.entries) {
+        const date = String(item?.date || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !date.startsWith(month)) continue;
+        const status = String(item?.status || 'OFF').toUpperCase() === 'ON' ? 'ON' : 'OFF';
+        const rawHours = status === 'OFF' ? 0 : Number(item?.hours);
+        if (status === 'ON' && (Number.isNaN(rawHours) || rawHours <= 0)) {
+          return res.status(400).json({
+            success: false,
+            message: `Please select valid hours (> 0) for ${date}.`
+          });
+        }
+        const hours = Math.round((Number.isNaN(rawHours) ? 0 : rawHours) * 100) / 100;
+        const notes = String(item?.notes || '').trim();
+        if (status === 'ON' || notes) {
+          nextEntries.push({
+            date,
+            status,
+            hours,
+            notes,
+            addedBy: actorId,
+            addedByName: actorName
+          });
+        }
+      }
+      nextEntries.sort((a, b) => a.date.localeCompare(b.date));
+      nextTotalHours =
+        Math.round(
+          nextEntries.reduce((sum, e) => sum + (e.status === 'ON' ? Number(e.hours) || 0 : 0), 0) * 100
+        ) / 100;
+    }
 
     let generatorBill;
     if (existing) {
@@ -1190,6 +1240,10 @@ export const saveGeneratorBillForMonth = async (req, res) => {
       existing.dieselLitres = hasDieselLitres || hasPerLitre ? dieselLitres : existing.dieselLitres || 0;
       existing.perLitreAmount =
         hasDieselLitres || hasPerLitre ? perLitreAmount : existing.perLitreAmount || 0;
+      if (nextEntries !== null) {
+        existing.entries = nextEntries;
+        existing.totalHours = nextTotalHours;
+      }
       existing.updatedBy = actorId;
       generatorBill = await existing.save();
     } else {
@@ -1199,6 +1253,7 @@ export const saveGeneratorBillForMonth = async (req, res) => {
         amount: parsedAmount,
         dieselLitres: hasDieselLitres || hasPerLitre ? dieselLitres : 0,
         perLitreAmount: hasDieselLitres || hasPerLitre ? perLitreAmount : 0,
+        ...(nextEntries !== null ? { entries: nextEntries, totalHours: nextTotalHours } : {}),
         createdBy: actorId,
         updatedBy: actorId
       });
@@ -1261,10 +1316,231 @@ const resyncHostelElectricityBillsForGenerator = async ({ hostel, month }) => {
   return { syncedBills };
 };
 
-/** POST save electricity settings (rate and/or fee head from Fees DB) */
+/** POST add or update a daily generator ON/OFF + hours entry for a hostel+month */
+export const addGeneratorDieselEntry = async (req, res) => {
+  try {
+    await ensureGeneratorBillIndexes();
+    const settings = await loadElectricitySettings();
+    if (!settings.dieselBillingEnabled) {
+      return res.status(400).json({
+        success: false,
+        message: 'Diesel billing is currently disabled in Electricity Settings.'
+      });
+    }
+
+    const month = String(req.body.month || '').trim();
+    const hostel = resolveGeneratorHostelId(req);
+    const date = String(req.body.date || '').trim();
+    const status = String(req.body.status || 'ON').toUpperCase() === 'OFF' ? 'OFF' : 'ON';
+    const rawHours = status === 'OFF' ? 0 : Number(req.body.hours);
+    const notes = String(req.body.notes || '').trim();
+
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+      return res.status(400).json({ success: false, message: 'Month must be in YYYY-MM format.' });
+    }
+    if (!hostel || !isValidObjectId(hostel)) {
+      return res.status(400).json({ success: false, message: 'A valid hostel id is required.' });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return res.status(400).json({ success: false, message: 'Valid date (YYYY-MM-DD) is required.' });
+    }
+    if (status === 'ON' && (Number.isNaN(rawHours) || rawHours <= 0)) {
+      return res.status(400).json({ success: false, message: 'Enter valid running hours (> 0) when generator is ON.' });
+    }
+
+    const hours = Math.round((Number.isNaN(rawHours) ? 0 : rawHours) * 100) / 100;
+    const actorId = req.admin?._id || req.warden?._id || req.user?._id || null;
+    const actorName = req.admin?.username || req.warden?.username || req.user?.name || '';
+
+    let generatorBill = await GeneratorBill.findOne({ month, hostel });
+    if (!generatorBill) {
+      generatorBill = new GeneratorBill({
+        hostel,
+        month,
+        amount: 0,
+        entries: [],
+        createdBy: actorId
+      });
+    }
+
+    const existingIdx = generatorBill.entries.findIndex((e) => e.date === date);
+    const entryPayload = {
+      date,
+      status,
+      hours,
+      notes,
+      addedBy: actorId,
+      addedByName: actorName
+    };
+    if (existingIdx >= 0) {
+      generatorBill.entries[existingIdx].set(entryPayload);
+    } else {
+      generatorBill.entries.push(entryPayload);
+    }
+
+    generatorBill.entries.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    generatorBill.totalHours =
+      Math.round(
+        generatorBill.entries.reduce((sum, e) => sum + (e.status === 'ON' ? Number(e.hours) || 0 : 0), 0) * 100
+      ) / 100;
+    generatorBill.updatedBy = actorId;
+
+    await generatorBill.save();
+
+    res.json({
+      success: true,
+      data: normalizeGeneratorBill(generatorBill, month, hostel),
+      message: `${date}: Generator ${status}${status === 'ON' ? ` (${hours} hrs)` : ''} saved. Overall hours: ${generatorBill.totalHours} hrs.`
+    });
+  } catch (error) {
+    console.error('Error adding generator diesel entry:', error);
+    res.status(500).json({ success: false, message: 'Failed to save generator log entry' });
+  }
+};
+
+/** POST bulk save daily generator ON/OFF + hours entries for a hostel+month */
+export const saveGeneratorDieselEntriesBulk = async (req, res) => {
+  try {
+    await ensureGeneratorBillIndexes();
+    const settings = await loadElectricitySettings();
+    if (!settings.dieselBillingEnabled) {
+      return res.status(400).json({
+        success: false,
+        message: 'Diesel billing is currently disabled in Electricity Settings.'
+      });
+    }
+
+    const month = String(req.body.month || '').trim();
+    const hostel = resolveGeneratorHostelId(req);
+    const rawEntries = Array.isArray(req.body.entries) ? req.body.entries : [];
+
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+      return res.status(400).json({ success: false, message: 'Month must be in YYYY-MM format.' });
+    }
+    if (!hostel || !isValidObjectId(hostel)) {
+      return res.status(400).json({ success: false, message: 'A valid hostel id is required.' });
+    }
+
+    const actorId = req.admin?._id || req.warden?._id || req.user?._id || null;
+    const actorName = req.admin?.username || req.warden?.username || req.user?.name || '';
+
+    const normalizedEntries = [];
+    for (const item of rawEntries) {
+      const date = String(item?.date || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !date.startsWith(month)) continue;
+      const status = String(item?.status || 'OFF').toUpperCase() === 'ON' ? 'ON' : 'OFF';
+      const rawHours = status === 'OFF' ? 0 : Number(item?.hours);
+      if (status === 'ON' && (Number.isNaN(rawHours) || rawHours <= 0)) {
+        return res.status(400).json({
+          success: false,
+          message: `Please select valid hours (> 0) for ${date}.`
+        });
+      }
+      const hours = Math.round((Number.isNaN(rawHours) ? 0 : rawHours) * 100) / 100;
+      const notes = String(item?.notes || '').trim();
+      if (status === 'ON' || notes) {
+        normalizedEntries.push({
+          date,
+          status,
+          hours,
+          notes,
+          addedBy: actorId,
+          addedByName: actorName
+        });
+      }
+    }
+
+    normalizedEntries.sort((a, b) => a.date.localeCompare(b.date));
+
+    let generatorBill = await GeneratorBill.findOne({ month, hostel });
+    if (!generatorBill) {
+      generatorBill = new GeneratorBill({
+        hostel,
+        month,
+        amount: 0,
+        entries: [],
+        createdBy: actorId
+      });
+    }
+
+    generatorBill.entries = normalizedEntries;
+    generatorBill.totalHours =
+      Math.round(
+        normalizedEntries.reduce((sum, e) => sum + (e.status === 'ON' ? Number(e.hours) || 0 : 0), 0) * 100
+      ) / 100;
+    generatorBill.updatedBy = actorId;
+
+    await generatorBill.save();
+
+    res.json({
+      success: true,
+      data: normalizeGeneratorBill(generatorBill, month, hostel),
+      message: `Saved ${normalizedEntries.filter((e) => e.status === 'ON').length} active day(s) · Overall hours: ${generatorBill.totalHours} hrs.`
+    });
+  } catch (error) {
+    console.error('Error bulk saving generator entries:', error);
+    res.status(500).json({ success: false, message: 'Failed to save generator daily logs' });
+  }
+};
+
+/** DELETE a daily generator ON/OFF entry for a hostel+month */
+export const deleteGeneratorDieselEntry = async (req, res) => {
+  try {
+    await ensureGeneratorBillIndexes();
+    const { entryId } = req.params;
+    const month = String(req.query.month || req.body?.month || '').trim();
+    const hostel = resolveGeneratorHostelId(req);
+
+    if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+      return res.status(400).json({ success: false, message: 'Month (YYYY-MM) is required.' });
+    }
+    if (!hostel || !isValidObjectId(hostel)) {
+      return res.status(400).json({ success: false, message: 'A valid hostel id is required.' });
+    }
+
+    const generatorBill = await GeneratorBill.findOne({ month, hostel });
+    if (!generatorBill) {
+      return res.status(404).json({ success: false, message: 'Generator bill not found.' });
+    }
+
+    const beforeLen = generatorBill.entries.length;
+    generatorBill.entries = generatorBill.entries.filter((e) => String(e._id) !== String(entryId));
+    if (generatorBill.entries.length === beforeLen) {
+      return res.status(404).json({ success: false, message: 'Entry not found.' });
+    }
+
+    generatorBill.totalHours =
+      Math.round(
+        generatorBill.entries.reduce((sum, e) => sum + (e.status === 'ON' ? Number(e.hours) || 0 : 0), 0) * 100
+      ) / 100;
+    generatorBill.updatedBy = req.admin?._id || req.warden?._id || req.user?._id || null;
+
+    await generatorBill.save();
+
+    res.json({
+      success: true,
+      data: normalizeGeneratorBill(generatorBill, month, hostel),
+      message: 'Generator entry removed.'
+    });
+  } catch (error) {
+    console.error('Error deleting generator diesel entry:', error);
+    res.status(500).json({ success: false, message: 'Failed to delete entry' });
+  }
+};
+
+/** POST save electricity settings (rate, fee head, and/or diesel config) */
 export const saveElectricitySettings = async (req, res) => {
   try {
-    const { defaultRate, feeHeadId, feeHeadCode, feeHeadName, clearFeeHead } = req.body;
+    const {
+      defaultRate,
+      feeHeadId,
+      feeHeadCode,
+      feeHeadName,
+      clearFeeHead,
+      dieselBillingEnabled,
+      dieselRatePerLitre,
+      dieselLitresPerHour
+    } = req.body;
     const settings = await ElectricitySettings.getOrCreate();
 
     if (defaultRate !== undefined && defaultRate !== null && defaultRate !== '') {
@@ -1289,6 +1565,30 @@ export const saveElectricitySettings = async (req, res) => {
       settings.feeHeadName = feeHeadName ? String(feeHeadName) : settings.feeHeadName;
     }
 
+    if (dieselBillingEnabled !== undefined) {
+      settings.dieselBillingEnabled = Boolean(dieselBillingEnabled);
+    }
+    if (dieselRatePerLitre !== undefined && dieselRatePerLitre !== null && dieselRatePerLitre !== '') {
+      const parsedPerLitre = Number(dieselRatePerLitre);
+      if (Number.isNaN(parsedPerLitre) || parsedPerLitre < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Diesel rate per litre must be 0 or more.'
+        });
+      }
+      settings.dieselRatePerLitre = parsedPerLitre;
+    }
+    if (dieselLitresPerHour !== undefined && dieselLitresPerHour !== null && dieselLitresPerHour !== '') {
+      const parsedLph = Number(dieselLitresPerHour);
+      if (Number.isNaN(parsedLph) || parsedLph < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Diesel litres per hour must be 0 or more.'
+        });
+      }
+      settings.dieselLitresPerHour = parsedLph;
+    }
+
     settings.updatedBy = req.admin?._id || req.user?._id || null;
     await settings.save();
 
@@ -1299,7 +1599,10 @@ export const saveElectricitySettings = async (req, res) => {
         defaultRate: settings.defaultRate,
         feeHeadId: settings.feeHeadId || null,
         feeHeadCode: settings.feeHeadCode || null,
-        feeHeadName: settings.feeHeadName || null
+        feeHeadName: settings.feeHeadName || null,
+        dieselBillingEnabled: Boolean(settings.dieselBillingEnabled),
+        dieselRatePerLitre: Number(settings.dieselRatePerLitre) || 0,
+        dieselLitresPerHour: Number(settings.dieselLitresPerHour) || 0
       }
     });
   } catch (error) {

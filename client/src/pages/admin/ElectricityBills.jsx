@@ -21,6 +21,7 @@ import {
   PrinterIcon
 } from '@heroicons/react/24/outline';
 import LoadingSpinner from '../../components/LoadingSpinner';
+import DieselGeneratorCard from '../../components/DieselGeneratorCard';
 import SEO from '../../components/SEO';
 import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
@@ -92,11 +93,18 @@ const ElectricityBills = () => {
   const [selectedFeeHeadId, setSelectedFeeHeadId] = useState('');
   const [savedFeeHead, setSavedFeeHead] = useState({ id: null, code: null, name: null });
   const [savingSettings, setSavingSettings] = useState(false);
+  const [dieselConfig, setDieselConfig] = useState({
+    enabled: false,
+    ratePerLitre: ''
+  });
+  const [savingDieselSettings, setSavingDieselSettings] = useState(false);
   const [generatorBill, setGeneratorBill] = useState({
     month: '',
-    dieselLitres: '',
-    perLitreAmount: '',
+    totalHours: 0,
+    dieselLitres: 0,
+    perLitreAmount: 0,
     savedAmount: 0,
+    entries: [],
     updatedAt: null
   });
   const [loadingGeneratorBill, setLoadingGeneratorBill] = useState(false);
@@ -767,6 +775,10 @@ const ElectricityBills = () => {
           name: data.feeHeadName || null
         });
         setSelectedFeeHeadId(data.feeHeadId || '');
+        setDieselConfig({
+          enabled: Boolean(data.dieselBillingEnabled),
+          ratePerLitre: data.dieselRatePerLitre != null ? String(data.dieselRatePerLitre) : ''
+        });
       }
     } catch (error) {
       console.error('Error fetching electricity settings:', error);
@@ -813,7 +825,7 @@ const ElectricityBills = () => {
 
   const fetchGeneratorBill = async (month, hostelId) => {
     if (!month || !hostelId) {
-      setGeneratorBill({ month: '', dieselLitres: '', perLitreAmount: '', savedAmount: 0, updatedAt: null });
+      setGeneratorBill({ month: '', totalHours: 0, dieselLitres: 0, perLitreAmount: 0, savedAmount: 0, entries: [], updatedAt: null });
       return;
     }
     setLoadingGeneratorBill(true);
@@ -825,9 +837,11 @@ const ElectricityBills = () => {
         const data = response.data.data || {};
         setGeneratorBill({
           month,
-          dieselLitres: data.dieselLitres != null ? String(data.dieselLitres) : '',
-          perLitreAmount: data.perLitreAmount != null ? String(data.perLitreAmount) : '',
+          totalHours: Number(data.totalHours) || 0,
+          dieselLitres: Number(data.dieselLitres) || 0,
+          perLitreAmount: Number(data.perLitreAmount) || 0,
           savedAmount: Number(data.amount) || 0,
+          entries: Array.isArray(data.entries) ? data.entries : [],
           updatedAt: data.updatedAt || null
         });
       } else {
@@ -835,55 +849,78 @@ const ElectricityBills = () => {
       }
     } catch (error) {
       console.error('Error fetching generator bill:', error);
-      setGeneratorBill({ month, dieselLitres: '', perLitreAmount: '', savedAmount: 0, updatedAt: null });
+      setGeneratorBill({ month, totalHours: 0, dieselLitres: 0, perLitreAmount: 0, savedAmount: 0, entries: [], updatedAt: null });
       toast.error(error.response?.data?.message || 'Failed to fetch generator bill');
     } finally {
       setLoadingGeneratorBill(false);
     }
   };
 
-  const handleSaveGeneratorBill = async () => {
+  const handleAddDieselEntry = async ({ date, status, hours, notes }) => {
     if (!bulkMonth) {
       toast.error('Select a billing month first.');
-      return;
+      return false;
     }
     if (!filters.hostel) {
       toast.error('Select a hostel first.');
-      return;
+      return false;
     }
-    const litres = Number(generatorBill.dieselLitres);
-    const rate = Number(generatorBill.perLitreAmount);
-    if (Number.isNaN(litres) || litres < 0) {
-      toast.error('Diesel litres must be 0 or more.');
-      return;
-    }
-    if (Number.isNaN(rate) || rate < 0) {
-      toast.error('Per litre amount must be 0 or more.');
-      return;
-    }
-
     setSavingGeneratorBill(true);
     try {
-      const response = await api.post('/api/admin/rooms/generator-bill', {
+      const response = await api.post('/api/admin/rooms/generator-bill/entries', {
         month: bulkMonth,
         hostel: filters.hostel,
-        dieselLitres: litres,
-        perLitreAmount: rate
+        date,
+        status,
+        hours,
+        notes
       });
       if (response.data.success) {
         const data = response.data.data || {};
         setGeneratorBill({
           month: bulkMonth,
-          dieselLitres: String(Number(data.dieselLitres) || 0),
-          perLitreAmount: String(Number(data.perLitreAmount) || 0),
+          totalHours: Number(data.totalHours) || 0,
+          dieselLitres: Number(data.dieselLitres) || 0,
+          perLitreAmount: Number(data.perLitreAmount) || 0,
           savedAmount: Number(data.amount) || 0,
+          entries: Array.isArray(data.entries) ? data.entries : [],
           updatedAt: data.updatedAt || null
         });
-        const synced = data.syncQueued
-          ? ' · room bills updating in background'
-          : data.syncedBills != null
-            ? ` · ${data.syncedBills} room bill(s) updated`
-            : '';
+        toast.success(response.data.message || 'Generator day log saved.');
+        return true;
+      }
+      throw new Error(response.data.message || 'Failed to save generator day log');
+    } catch (error) {
+      console.error('Error adding diesel entry:', error);
+      toast.error(error.response?.data?.message || 'Failed to save generator day log');
+      return false;
+    } finally {
+      setSavingGeneratorBill(false);
+    }
+  };
+
+  const handleSaveOverallLitres = async (dieselLitres, perLitreAmount) => {
+    if (!bulkMonth || !filters.hostel) return;
+    setSavingGeneratorBill(true);
+    try {
+      const response = await api.post('/api/admin/rooms/generator-bill', {
+        month: bulkMonth,
+        hostel: filters.hostel,
+        dieselLitres,
+        perLitreAmount
+      });
+      if (response.data.success) {
+        const data = response.data.data || {};
+        setGeneratorBill({
+          month: bulkMonth,
+          totalHours: Number(data.totalHours) || 0,
+          dieselLitres: Number(data.dieselLitres) || 0,
+          perLitreAmount: Number(data.perLitreAmount) || 0,
+          savedAmount: Number(data.amount) || 0,
+          entries: Array.isArray(data.entries) ? data.entries : [],
+          updatedAt: data.updatedAt || null
+        });
+        const synced = data.syncQueued ? ' · room bills updating in background' : '';
         toast.success(`Generator bill saved (total ₹${Number(data.amount || 0).toFixed(2)})${synced}`);
       } else {
         throw new Error(response.data.message || 'Failed to save generator bill');
@@ -893,6 +930,70 @@ const ElectricityBills = () => {
       toast.error(error.response?.data?.message || 'Failed to save generator bill');
     } finally {
       setSavingGeneratorBill(false);
+    }
+  };
+
+  const handleDeleteDieselEntry = async (entryId) => {
+    if (!bulkMonth || !filters.hostel || !entryId) return;
+    setSavingGeneratorBill(true);
+    try {
+      const response = await api.delete(`/api/admin/rooms/generator-bill/entries/${entryId}`, {
+        params: { month: bulkMonth, hostel: filters.hostel }
+      });
+      if (response.data.success) {
+        const data = response.data.data || {};
+        setGeneratorBill({
+          month: bulkMonth,
+          totalHours: Number(data.totalHours) || 0,
+          dieselLitres: Number(data.dieselLitres) || 0,
+          perLitreAmount: Number(data.perLitreAmount) || 0,
+          savedAmount: Number(data.amount) || 0,
+          entries: Array.isArray(data.entries) ? data.entries : [],
+          updatedAt: data.updatedAt || null
+        });
+        toast.success(response.data.message || 'Diesel entry deleted.');
+      } else {
+        throw new Error(response.data.message || 'Failed to delete diesel entry');
+      }
+    } catch (error) {
+      console.error('Error deleting diesel entry:', error);
+      toast.error(error.response?.data?.message || 'Failed to delete diesel entry');
+    } finally {
+      setSavingGeneratorBill(false);
+    }
+  };
+
+  const handleSaveDieselSettings = async () => {
+    const rate = Number(dieselConfig.ratePerLitre || 0);
+    if (Number.isNaN(rate) || rate < 0) {
+      toast.error('Diesel rate per litre must be 0 or more.');
+      return;
+    }
+    if (dieselConfig.enabled && rate <= 0) {
+      toast.error('Please enter a positive Rate per Litre when enabling diesel billing.');
+      return;
+    }
+    setSavingDieselSettings(true);
+    try {
+      const response = await api.post('/api/admin/rooms/electricity-settings', {
+        dieselBillingEnabled: Boolean(dieselConfig.enabled),
+        dieselRatePerLitre: rate
+      });
+      if (response.data.success) {
+        const data = response.data.data || {};
+        setDieselConfig({
+          enabled: Boolean(data.dieselBillingEnabled),
+          ratePerLitre: String(data.dieselRatePerLitre ?? rate)
+        });
+        toast.success('Diesel billing settings saved');
+      } else {
+        throw new Error(response.data.message || 'Failed to save diesel settings');
+      }
+    } catch (error) {
+      console.error('Error saving diesel settings:', error);
+      toast.error(error.response?.data?.message || 'Failed to save diesel settings');
+    } finally {
+      setSavingDieselSettings(false);
     }
   };
 
@@ -1221,18 +1322,6 @@ const ElectricityBills = () => {
               <span className="hidden sm:inline">Billing</span>
             </div>
           </button>
-          <button
-            onClick={() => setActiveTab('settings')}
-            className={`px-4 py-2 text-sm font-medium transition-colors ${activeTab === 'settings'
-              ? 'bg-blue-600 text-white'
-              : 'text-gray-600 hover:bg-gray-100'
-              }`}
-          >
-            <div className="flex items-center gap-2">
-              <Cog6ToothIcon className="w-4 h-4" />
-              <span className="hidden sm:inline">Settings</span>
-            </div>
-          </button>
         </div>
       </div>
 
@@ -1337,64 +1426,6 @@ const ElectricityBills = () => {
               >
                 {isClearingMonth ? 'Removing...' : 'Remove Month'}
               </button>
-            </div>
-            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2.5 sm:p-3">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                <div className="min-w-0">
-                  <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-amber-800">
-                    Generator Bill (Hostel)
-                  </p>
-                  <p className="text-[11px] sm:text-xs text-amber-700">
-                    Diesel litres × ₹/litre = hostel total, shared by attendance (same rules as electricity).
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 sm:w-auto sm:min-w-[420px]">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={generatorBill.dieselLitres}
-                    onChange={(e) =>
-                      setGeneratorBill((prev) => ({ ...prev, dieselLitres: e.target.value, month: bulkMonth }))
-                    }
-                    disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
-                    placeholder="Diesel litres"
-                    className="w-full rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] sm:text-xs focus:border-amber-500 focus:ring-2 focus:ring-amber-500 disabled:bg-gray-100"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={generatorBill.perLitreAmount}
-                    onChange={(e) =>
-                      setGeneratorBill((prev) => ({ ...prev, perLitreAmount: e.target.value, month: bulkMonth }))
-                    }
-                    disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
-                    placeholder="₹ per litre"
-                    className="w-full rounded-md border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] sm:text-xs focus:border-amber-500 focus:ring-2 focus:ring-amber-500 disabled:bg-gray-100"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveGeneratorBill}
-                    disabled={!bulkMonth || !filters.hostel || loadingGeneratorBill || savingGeneratorBill}
-                    className={`rounded-md px-3 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap ${bulkMonth && filters.hostel && !loadingGeneratorBill && !savingGeneratorBill
-                      ? 'bg-amber-600 text-white hover:bg-amber-700'
-                      : 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                      }`}
-                  >
-                    {savingGeneratorBill ? 'Saving...' : 'Save Generator'}
-                  </button>
-                </div>
-              </div>
-              <p className="mt-2 text-[11px] sm:text-xs text-amber-800">
-                {loadingGeneratorBill
-                  ? 'Loading saved amount...'
-                  : !filters.hostel
-                    ? 'Select a hostel to manage that hostel\'s generator bill.'
-                    : bulkMonth
-                      ? `Saved total for ${bulkMonth}: ₹${Number(generatorBill.savedAmount || 0).toFixed(2)} (split across hostel eligible students)`
-                      : 'Select a billing month to manage the generator bill.'}
-              </p>
             </div>
           </div>
 
@@ -2353,10 +2384,26 @@ const ElectricityBills = () => {
                                       {s.academicYear && (
                                         <p className="mt-1 text-xs text-gray-400">{s.academicYear}</p>
                                       )}
-                                      {occupantsModal.previewTotalAmount !== null && (
-                                        <p className="mt-1.5 text-sm font-bold text-green-700">
-                                          Share: ₹{calculatedShare}
-                                        </p>
+                                      {occupantsModal.previewTotalAmount !== null ? (
+                                        <div className="mt-1.5 space-y-0.5">
+                                          <p className="text-xs text-gray-500">
+                                            Elec: ₹{calculatedShare}
+                                          </p>
+                                          {(s.generatorShare || 0) > 0 && (
+                                            <p className="text-xs text-amber-700">
+                                              Gen: ₹{s.generatorShare}
+                                            </p>
+                                          )}
+                                          <p className="text-sm font-bold text-green-700">
+                                            Total: ₹{calculatedShare + (s.generatorShare || 0)}
+                                          </p>
+                                        </div>
+                                      ) : (
+                                        (s.generatorShare || 0) > 0 && (
+                                          <p className="mt-1.5 text-xs font-semibold text-amber-700">
+                                            Gen: ₹{s.generatorShare}
+                                          </p>
+                                        )
                                       )}
                                     </div>
                                   </div>
@@ -3233,313 +3280,6 @@ const ElectricityBills = () => {
         </>
       )}
 
-      {/* Settings Tab */}
-      {activeTab === 'settings' && (
-        <div className="space-y-4 sm:space-y-6">
-          <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6">
-            <h2 className="text-lg sm:text-xl font-bold text-gray-900 mb-4">Electricity Rate Settings</h2>
-            <p className="text-sm text-gray-600 mb-6">
-              Set the default electricity rate per unit. This rate will be used for all new bills unless a specific rate is provided.
-            </p>
-
-            <div className="max-w-md space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Default Rate per Unit (₹)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={defaultRate}
-                  onChange={(e) => setDefaultRate(e.target.value)}
-                  placeholder="e.g., 5.00"
-                  disabled={loadingDefaultRate || savingDefaultRate}
-                  className="w-full px-4 py-3 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
-                />
-              </div>
-
-              <div className="flex gap-3">
-                <button
-                  onClick={handleSaveDefaultRate}
-                  disabled={loadingDefaultRate || savingDefaultRate || !defaultRate}
-                  className={`px-6 py-3 text-sm font-medium rounded-lg transition-colors ${loadingDefaultRate || savingDefaultRate || !defaultRate
-                    ? 'bg-gray-400 text-gray-200 cursor-not-allowed'
-                    : 'bg-blue-600 text-white hover:bg-blue-700'
-                    }`}
-                >
-                  {savingDefaultRate ? (
-                    <span className="flex items-center gap-2">
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                      Saving...
-                    </span>
-                  ) : (
-                    'Save Default Rate'
-                  )}
-                </button>
-                <button
-                  onClick={fetchDefaultRate}
-                  disabled={loadingDefaultRate || savingDefaultRate}
-                  className="px-6 py-3 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {loadingDefaultRate ? (
-                    <span className="flex items-center gap-2">
-                      <div className="w-4 h-4 border-2 border-gray-600 border-t-transparent rounded-full animate-spin"></div>
-                      Loading...
-                    </span>
-                  ) : (
-                    'Refresh'
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6">
-            <h2 className="text-lg sm:text-xl font-bold text-gray-900 mb-4">Fee Head for Demands</h2>
-            <p className="text-sm text-gray-600 mb-4">
-              Select the fee head from Fee Management. When an electricity bill is saved for a room,
-              each occupant (active hostel request for that month) gets an equal share and a demand
-              is created/updated under this fee head in Fees DB.
-            </p>
-
-            {savedFeeHead.id && (
-              <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
-                Currently mapped:{' '}
-                <span className="font-semibold">
-                  {savedFeeHead.code ? `${savedFeeHead.code} — ` : ''}
-                  {savedFeeHead.name || savedFeeHead.id}
-                </span>
-              </div>
-            )}
-
-            <div className="max-w-lg space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Fee Head
-                </label>
-                <select
-                  value={selectedFeeHeadId}
-                  onChange={(e) => setSelectedFeeHeadId(e.target.value)}
-                  disabled={loadingFeeHeads || savingSettings}
-                  className="w-full px-4 py-3 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100"
-                >
-                  <option value="">
-                    {loadingFeeHeads ? 'Loading fee heads…' : 'Select a fee head'}
-                  </option>
-                  {feeHeads.map((head) => (
-                    <option key={head._id} value={head._id}>
-                      {(head.code ? `${head.code} — ` : '') + (head.name || head._id)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex flex-wrap gap-3">
-                <button
-                  onClick={handleSaveFeeHead}
-                  disabled={!selectedFeeHeadId || savingSettings || loadingFeeHeads}
-                  className={`px-6 py-3 text-sm font-medium rounded-lg transition-colors ${!selectedFeeHeadId || savingSettings || loadingFeeHeads
-                    ? 'bg-gray-400 text-gray-200 cursor-not-allowed'
-                    : 'bg-blue-600 text-white hover:bg-blue-700'
-                    }`}
-                >
-                  {savingSettings ? 'Saving…' : 'Save Fee Head'}
-                </button>
-                <button
-                  onClick={fetchFeeHeads}
-                  disabled={loadingFeeHeads || savingSettings}
-                  className="px-6 py-3 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors disabled:opacity-50"
-                >
-                  {loadingFeeHeads ? 'Loading…' : 'Refresh Fee Heads'}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* How Electricity Bills Are Calculated */}
-          <div className="bg-white rounded-lg shadow-sm p-4 sm:p-6">
-            <h2 className="text-lg sm:text-xl font-bold text-gray-900 mb-2 flex items-center gap-2">
-              <span>⚡</span> How Electricity Bills Are Calculated
-            </h2>
-            <p className="text-sm text-gray-500 mb-6">
-              Month-by-month flow used when saving room bills and generator diesel. Use{' '}
-              <strong>Preview Shares</strong> on a room total to see the electricity split before saving.
-            </p>
-
-            <div className="space-y-5">
-
-              {/* Step 1 */}
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold">1</div>
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">Room meter → electricity total</p>
-                  <div className="text-sm text-gray-600 mt-1 space-y-1.5">
-                    <p>
-                      <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">Single Meter: Consumption = End Units − Start Units</code>
-                    </p>
-                    <p>
-                      <code className="bg-gray-100 px-1.5 py-0.5 rounded text-xs">Dual Meter: Consumption = (Meter 1 End − Start) + (Meter 2 End − Start)</code>
-                    </p>
-                    <p>
-                      <code className="bg-blue-50 text-blue-800 px-1.5 py-0.5 rounded text-xs font-medium">Room Electricity Total = Consumption × Rate (₹/unit)</code>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 2 */}
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold">2</div>
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">Find occupants &amp; count attendance days</p>
-                  <p className="text-sm text-gray-600 mt-1">
-                    Anyone whose hostel stay in that room <strong>overlaps the billing month</strong> (still active,
-                    transferred mid-month, or left mid-month) is included. For each student, we count their{' '}
-                    <strong>attendance days</strong> (any day with Morning, Evening, or Night attendance marked present)
-                    during their stay in that room.
-                  </p>
-                </div>
-              </div>
-
-              {/* Step 3 */}
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-bold">3</div>
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">Stay window for attendance &amp; transfers</p>
-                  <p className="text-sm text-gray-600 mt-1">
-                    Attendance is counted within each student&apos;s stay dates in that room:
-                    <br />
-                    <strong>Existing student</strong> → full calendar month<br />
-                    <strong>Mid-month joiner</strong> → joining date → month end (inclusive)<br />
-                    <strong>Mid-month leaver / NOC</strong> → month start → left / vacating date (inclusive)<br />
-                    <strong>Mid-month room transfer</strong> → old room up to day before transfer; new room from transfer date → month end
-                  </p>
-                </div>
-              </div>
-
-              {/* Step 4 */}
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center text-sm font-bold">4</div>
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">Split the room electricity total by attendance</p>
-                  <p className="text-sm text-gray-600 mt-1">
-                    Whether or not there are mid-month joiners or NOCs, the room total is divided proportionally
-                    by each student&apos;s <strong>attendance days</strong> (rounded to nearest rupee).
-                  </p>
-                  <div className="mt-3 grid sm:grid-cols-2 gap-3">
-                    <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
-                      <p className="text-xs font-semibold text-blue-800 mb-1">Attendance-based split (primary)</p>
-                      <p className="text-xs text-blue-700 space-y-1">
-                        <span className="block">Used whenever at least one occupant has attendance marked (&gt; 0 days).</span>
-                        <code className="inline-block bg-blue-100 px-1.5 py-0.5 rounded">Total Attendance Days = Σ (Each Student&apos;s Attendance Days)</code><br />
-                        <code className="inline-block bg-blue-100 px-1.5 py-0.5 rounded">Electricity Share = round(My Attendance Days × (Room Total ÷ Total Attendance Days))</code>
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                      <p className="text-xs font-semibold text-gray-700 mb-1">Fallback (if 0 attendance marked)</p>
-                      <p className="text-xs text-gray-600 space-y-1">
-                        <span className="block">Only when Total Attendance Days = 0 for the whole room/month.</span>
-                        <code className="inline-block bg-gray-200 px-1.5 py-0.5 rounded">Full month: round(Room Total ÷ Occupant Count)</code><br />
-                        <code className="inline-block bg-gray-200 px-1.5 py-0.5 rounded">Partial month: round(My Billing Days × (Room Total ÷ Total Billing Days))</code>
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 5 */}
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-green-600 text-white flex items-center justify-center text-sm font-bold">5</div>
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">Generator (hostel diesel pool)</p>
-                  <div className="text-sm text-gray-600 mt-1 space-y-1.5">
-                    <p>
-                      Split across <strong>all overlapping students in the hostel</strong> for that month (hostel-wide, not per room) using the same attendance-based rule.
-                    </p>
-                    <p>
-                      <code className="bg-green-50 text-green-800 px-1.5 py-0.5 rounded text-xs">Generator Total = Diesel Litres × ₹ per Litre</code>
-                      <span className="text-xs text-gray-500 ml-1">(or flat amount if entered)</span>
-                    </p>
-                    <p>
-                      <code className="bg-blue-50 text-blue-800 px-1.5 py-0.5 rounded text-xs">Generator Share = round(My Attendance Days × (Generator Total ÷ Hostel Total Attendance Days))</code>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 6 */}
-              <div className="flex gap-4">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full bg-purple-600 text-white flex items-center justify-center text-sm font-bold">6</div>
-                <div>
-                  <p className="text-sm font-semibold text-gray-800">Final amount → fee demand</p>
-                  <div className="text-sm text-gray-600 mt-1 space-y-1">
-                    <p>
-                      <code className="bg-purple-50 text-purple-800 px-1.5 py-0.5 rounded text-xs font-medium">Final Share = max(0, (Electricity Share + Generator Share) − NOC Adjustment)</code>
-                    </p>
-                    <p className="text-xs text-gray-500">
-                      NOC Adjustment deducts any already-calculated NOC electricity bill overlapping the month. Posted to Fees under the configured fee head above. Editing a bill later updates the demand.
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Example */}
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-                <p className="text-xs font-bold text-amber-800 mb-3">Examples — attendance-based split (rounded to nearest ₹)</p>
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 text-xs text-amber-700 leading-relaxed">
-                  <div className="rounded-lg border border-amber-200 bg-white/70 p-3">
-                    <p className="font-semibold text-amber-800 mb-1">Example 1 — Full-month students (no joiners/NOC)</p>
-                    <p>
-                      Room 306 · July 2026 · Room electricity total <strong>₹1,500</strong><br />
-                      • Student A: present <strong>28 days</strong><br />
-                      • Student B: present <strong>22 days</strong><br /><br />
-                      Total attendance days = 28 + 22 = <strong>50</strong><br />
-                      Per-attendance-day rate = ₹1,500 ÷ 50 = <strong>₹30.00</strong><br />
-                      A = round(28 × 30) = <strong>₹840</strong> · B = round(22 × 30) = <strong>₹660</strong>
-                    </p>
-                  </div>
-
-                  <div className="rounded-lg border border-amber-200 bg-white/70 p-3">
-                    <p className="font-semibold text-amber-800 mb-1">Example 2 — Existing student + mid-month joiner</p>
-                    <p>
-                      Room 306 · July 2026 · Room electricity total <strong>₹1,332</strong><br />
-                      • Student A: existing student, present <strong>26 days</strong><br />
-                      • Student B: joined 15 Jul, present <strong>14 days</strong><br /><br />
-                      Total attendance days = 26 + 14 = <strong>40</strong><br />
-                      Per-attendance-day rate = ₹1,332 ÷ 40 = <strong>₹33.30</strong><br />
-                      A = round(26 × 33.30) = <strong>₹866</strong> · B = round(14 × 33.30) = <strong>₹466</strong>
-                    </p>
-                  </div>
-
-                  <div className="rounded-lg border border-amber-200 bg-white/70 p-3">
-                    <p className="font-semibold text-amber-800 mb-1">Example 3 — Existing student + NOC student</p>
-                    <p>
-                      Room 306 · July 2026 · Room electricity total <strong>₹1,200</strong><br />
-                      • Student A: stayed full month, present <strong>25 days</strong><br />
-                      • Student B: left on 20 Jul (NOC), present <strong>15 days</strong><br /><br />
-                      Total attendance days = 25 + 15 = <strong>40</strong><br />
-                      Per-attendance-day rate = ₹1,200 ÷ 40 = <strong>₹30.00</strong><br />
-                      A = round(25 × 30) = <strong>₹750</strong> · B = round(15 × 30) = <strong>₹450</strong>
-                    </p>
-                  </div>
-
-                  <div className="rounded-lg border border-amber-200 bg-white/70 p-3">
-                    <p className="font-semibold text-amber-800 mb-1">Example 4 — Fallback when 0 attendance is marked</p>
-                    <p>
-                      If no attendance is recorded yet for any student in the room (<strong>Total Attendance Days = 0</strong>):<br />
-                      • Full-month room (2 students, ₹1,000) → equal split: <strong>₹500</strong> each<br />
-                      • Partial-month room (31 + 13 billing days, ₹1,000) → billing-days split: A = <strong>₹705</strong>, B = <strong>₹295</strong>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-            </div>
-          </div>
-
-        </div>
-      )}
     </div>
   );
 };

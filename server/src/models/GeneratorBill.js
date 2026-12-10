@@ -1,5 +1,21 @@
 import mongoose from 'mongoose';
 
+const generatorRunEntrySchema = new mongoose.Schema(
+  {
+    date: { type: String, required: true }, // YYYY-MM-DD
+    status: { type: String, enum: ['ON', 'OFF'], default: 'ON' },
+    hours: { type: Number, required: true, min: 0, default: 0 },
+    notes: { type: String, trim: true, default: '' },
+    addedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Admin',
+      default: null
+    },
+    addedByName: { type: String, trim: true, default: '' }
+  },
+  { timestamps: true }
+);
+
 const generatorBillSchema = new mongoose.Schema(
   {
     hostel: {
@@ -13,6 +29,18 @@ const generatorBillSchema = new mongoose.Schema(
       required: true,
       match: [/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format'],
       index: true
+    },
+    /** Total running hours across all entries */
+    totalHours: {
+      type: Number,
+      min: 0,
+      default: 0
+    },
+    /** Hourly consumption rate used (litres per hour) */
+    litresPerHour: {
+      type: Number,
+      min: 0,
+      default: 0
     },
     /** Diesel quantity in litres */
     dieselLitres: {
@@ -36,6 +64,7 @@ const generatorBillSchema = new mongoose.Schema(
       min: 0,
       default: 0
     },
+    entries: [generatorRunEntrySchema],
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Admin',
