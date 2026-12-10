@@ -1305,7 +1305,7 @@ const AdminManagement = () => {
       passwordDeliveryMethod: '',
       email: '',
       phoneNumber: '',
-      customRoleId: admin.customRoleId || '',
+      customRoleId: admin.customRoleId?._id || (typeof admin.customRoleId === 'string' ? admin.customRoleId : ''),
       principalEmail: admin.email || '', // Load principal's email
       principalCourses: admin.assignedCourses || (admin.course ? [admin.course] : []), // Load principal's courses
       assignedCollegeIds: assignedCollegeScopes.map(scope => scope.collegeId),
@@ -3319,7 +3319,7 @@ const AdminManagement = () => {
                             className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
                           >
                             <option value="">-- Choose a Custom Role --</option>
-                            {customRoles.filter(r => r.isActive).map(r => (
+                            {customRoles.filter(r => r.isActive || String(r._id) === String(formData.customRoleId)).map(r => (
                               <option key={r._id} value={r._id}>{r.name} - {r.description}</option>
                             ))}
                           </select>
@@ -3360,7 +3360,7 @@ const AdminManagement = () => {
                         // Custom Role Preview
                         <div className="space-y-3">
                           {(() => {
-                            const role = customRoles.find(r => r._id === formData.customRoleId);
+                            const role = customRoles.find(r => String(r._id) === String(formData.customRoleId));
                             if (!role) {
                               return (
                                 <div className="p-8 text-center text-xs text-gray-500 border border-gray-200 rounded-lg">

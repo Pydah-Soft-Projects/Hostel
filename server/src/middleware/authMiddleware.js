@@ -62,7 +62,9 @@ export const adminAuth = async (req, res, next) => {
 
     // Populate custom role for custom role admins
     if (admin && admin.role === 'custom' && admin.customRoleId) {
-      admin = await Admin.findById(userId).select('-password').populate('customRoleId', 'name description permissions permissionAccessLevels courseAssignment assignedCourses');
+      admin = await Admin.findById(userId)
+        .select('-password')
+        .populate('customRoleId', 'name description permissions permissionAccessLevels courseAssignment assignedCourses assignedBranches assignedCollegeIds assignedCollegeScopes');
     }
 
     // Populate assigned hostel for wardens

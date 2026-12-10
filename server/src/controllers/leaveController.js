@@ -18,10 +18,11 @@ import {
   normalizeCourseName, 
   resolveCourseName, 
   resolveBranchName, 
-  getAllowedCourseNames 
+  getAllowedCourseNames,
+  getAdminScopedAcademics
 } from '../utils/adminUtils.js';
 import { getCoursesFromSQL } from '../utils/courseBranchMapper.js';
-import { enrichStudentAcademics, enrichStudentsAcademics } from '../utils/studentAcademicEnricher.js';
+import { enrichStudentAcademics, enrichStudentsAcademics, matchesAcademicFilters } from '../utils/studentAcademicEnricher.js';
 
 const STUDENT_POPULATE_SELECT =
   'name rollNumber admissionNumber course branch year gender studentPhone parentPhone email hostelId category batch academicYear hostelStatus graduationStatus studentPhoto';
@@ -81,6 +82,78 @@ const resolveStudentMetadata = async (leaves) => {
   }));
 
   return isArray ? resolvedItems : resolvedItems[0];
+};
+
+/**
+ * Resolve academic scope for sub_admin / custom admin leave access.
+ */
+const resolveAdminLeaveScope = async (admin) => {
+  if (!admin || !['sub_admin', 'custom'].includes(admin.role)) {
+    return { isScoped: false, allowedCollegeIds: [], allowedCourses: [], allowedBranches: [] };
+  }
+
+  const effectivePermissions = (admin.permissions && admin.permissions.length > 0)
+    ? admin.permissions
+    : (admin.customRoleId?.permissions || []);
+
+  if (!effectivePermissions.includes('leave_management')) {
+    return { isScoped: false, allowedCollegeIds: [], allowedCourses: [], allowedBranches: [] };
+  }
+
+  const scope = await getAdminScopedAcademics(admin);
+
+  // Respect legacy assignedLevels when collegeIds are set without granular collegeScopes
+  if (
+    scope.isScoped &&
+    scope.allowedCollegeIds?.length > 0 &&
+    admin.assignedLevels?.length > 0 &&
+    (!admin.assignedCollegeScopes || admin.assignedCollegeScopes.length === 0)
+  ) {
+    try {
+      const allSQLCourses = await getCoursesFromSQL();
+      const levelSet = new Set(admin.assignedLevels.map(l => l.toLowerCase().trim()));
+      const collegeIdSet = new Set(scope.allowedCollegeIds.map(Number));
+      const levelCourses = allSQLCourses
+        .filter(c => c.college && collegeIdSet.has(Number(c.college.id)) && c.level && levelSet.has(c.level.toLowerCase().trim()))
+        .map(c => c.name?.trim())
+        .filter(Boolean);
+      if (levelCourses.length > 0) {
+        scope.allowedCourses = scope.allowedCourses.length > 0
+          ? scope.allowedCourses.filter(c => levelCourses.some(lc => normalizeCourseName(lc) === normalizeCourseName(c)))
+          : levelCourses;
+      }
+    } catch (err) {
+      console.error('Error resolving level-scoped courses for admin leave scope:', err);
+    }
+  }
+
+  // Fallback to legacy leaveManagementCourses if no other academic scope was configured
+  if (!scope.isScoped && admin.leaveManagementCourses?.length > 0) {
+    return {
+      isScoped: true,
+      allowedCollegeIds: [],
+      allowedCourses: admin.leaveManagementCourses.filter(Boolean),
+      allowedBranches: []
+    };
+  }
+
+  return scope;
+};
+
+/**
+ * Filter candidate student ObjectIds against an admin's academic leave scope.
+ */
+const getScopedStudentIdsForLeaves = async (scope, candidateStudentIds) => {
+  if (!candidateStudentIds?.length) return [];
+
+  const students = await User.find({ _id: { $in: candidateStudentIds }, role: 'student' })
+    .select('rollNumber admissionNumber course branch college')
+    .lean();
+
+  const enriched = await enrichStudentsAcademics(students, { skipFeesAndConcessions: true });
+  return enriched
+    .filter(s => matchesAcademicFilters(s, scope))
+    .map(s => s._id);
 };
 
 const studentMatchesPrincipalScope = (enrichedStudent, normalizedAllowedCourses, principal) => {
@@ -953,56 +1026,14 @@ export const getAllLeaveRequests = async (req, res, next) => {
       });
     }
 
-    // Filter by admin's course permissions if they have leave_management permission
-    if (['sub_admin', 'custom'].includes(req.admin.role) && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
-      const { assignedCourses, assignedCollegeId, assignedCollegeIds, assignedLevels } = req.admin;
-      const orConditions = [];
+    // Filter by admin's academic/course permissions if scoped
+    const adminScope = await resolveAdminLeaveScope(req.admin);
+    if (adminScope.isScoped) {
+      const candidateStudentIds = await Leave.distinct('student', query);
+      const scopedStudentIds = await getScopedStudentIdsForLeaves(adminScope, candidateStudentIds);
 
-      // 1. Legacy/Direct Course Assignment
-      if (assignedCourses && assignedCourses.length > 0) {
-        orConditions.push({
-          course: { $in: assignedCourses }
-        });
-        console.log('Filtering by assigned courses:', assignedCourses);
-      }
-
-      // 2. College & Level Based Assignment
-      const colleges = assignedCollegeIds && assignedCollegeIds.length > 0 ? assignedCollegeIds : (assignedCollegeId ? [assignedCollegeId] : []);
-      
-      if (colleges.length > 0 && assignedLevels && assignedLevels.length > 0) {
-        // Find all courses that match this College AND one of the Levels
-        // utilizing the cached SQL courses in courseBranchMapper
-        try {
-          const { getCoursesFromSQL } = await import('../utils/courseBranchMapper.js');
-          const allSQLCourses = await getCoursesFromSQL();
-          
-          const validCourses = allSQLCourses.filter(c => 
-            c.college && colleges.includes(Number(c.college.id)) && 
-            c.level && assignedLevels.map(l => l.toLowerCase().trim()).includes(c.level.toLowerCase().trim())
-          );
-          
-          const validCourseNames = validCourses.map(c => normalizeCourseName(c.name.trim()));
-          
-          if (validCourseNames.length > 0) {
-            orConditions.push({
-              course: { $in: validCourseNames }
-            });
-            console.log(`Filtering by College IDs [${colleges}] and Levels [${assignedLevels}]. Matched Courses:`, validCourseNames);
-          } else {
-             console.log(`No courses found for College IDs [${colleges}] and Levels [${assignedLevels}]`);
-          }
-        } catch (err) {
-          console.error("Error resolving courses for college/level:", err);
-        }
-      }
-
-      if (orConditions.length > 0) {
-        query.$and = query.$and || [];
-        query.$and.push({ $or: orConditions });
-      } else {
-         // Admin has leave_management but NO assignments (neither legacy nor new)
-         console.log('Admin has leave_management permission but no courses/levels assigned');
-         return res.json({
+      if (scopedStudentIds.length === 0) {
+        return res.json({
           success: true,
           data: {
             leaves: [],
@@ -1012,6 +1043,8 @@ export const getAllLeaveRequests = async (req, res, next) => {
           }
         });
       }
+
+      query.student = { $in: scopedStudentIds };
     }
 
     console.log('MongoDB query:', query);
@@ -1063,9 +1096,11 @@ export const getLeaveApprovalAbstract = async (req, res, next) => {
 
     const baseMatch = { reason: { $not: /^Bulk outing:/ } };
 
-    if (['sub_admin', 'custom'].includes(req.admin.role) && req.admin.permissions?.includes('leave_management')) {
-      const allowedCourses = await getAllowedCourseNames(req.admin);
-      if (!allowedCourses.length) {
+    const adminScope = await resolveAdminLeaveScope(req.admin);
+    if (adminScope.isScoped) {
+      const candidateStudentIds = await Leave.distinct('student', baseMatch);
+      const scopedStudentIds = await getScopedStudentIdsForLeaves(adminScope, candidateStudentIds);
+      if (!scopedStudentIds.length) {
         return res.json({
           success: true,
           data: {
@@ -1077,7 +1112,7 @@ export const getLeaveApprovalAbstract = async (req, res, next) => {
           }
         });
       }
-      baseMatch.course = { $in: allowedCourses };
+      baseMatch.student = { $in: scopedStudentIds };
     }
 
     const approvedStatuses = ['Approved', 'Principal Approved'];
@@ -1227,7 +1262,7 @@ export const verifyOTPAndApprove = async (req, res, next) => {
     const leave = await Leave.findById(leaveId)
       .populate({
         path: 'student',
-        select: 'name parentPhone gender course',
+        select: 'name rollNumber admissionNumber parentPhone gender course branch college',
         populate: [
           { path: 'course', select: 'name code' },
           { path: 'branch', select: 'name code' }
@@ -1238,46 +1273,11 @@ export const verifyOTPAndApprove = async (req, res, next) => {
       throw createError(404, 'Leave request not found');
     }
 
-    // Check course permissions for sub-admin (course from SQL when available)
-    if (['sub_admin', 'custom'].includes(req.admin.role) && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
-      const enrichedStudent = await enrichStudentAcademics(leave.student);
-      const studentCourse = enrichedStudent.course || leave.student.course?.name || leave.student.course;
-      const { assignedCourses, assignedCollegeId, assignedLevels } = req.admin;
-      let hasPermission = false;
-
-      if (studentCourse) {
-        const normalizedStudentCourse = normalizeCourseName(studentCourse.toString().trim());
-
-        if (assignedCourses?.length) {
-          hasPermission = assignedCourses.some(
-            c => normalizeCourseName(c.trim()) === normalizedStudentCourse
-          );
-        }
-
-        if (!hasPermission && assignedCollegeId && assignedLevels) {
-          try {
-            const allSQLCourses = await getCoursesFromSQL();
-            const studentCourseDetails = allSQLCourses.find(
-              c => normalizeCourseName(c.name) === normalizedStudentCourse
-            );
-
-            if (studentCourseDetails) {
-              const isCollegeMatch = studentCourseDetails.college
-                && Number(studentCourseDetails.college.id) === Number(assignedCollegeId);
-              const isLevelMatch = studentCourseDetails.level
-                && assignedLevels.map(l => l.toLowerCase()).includes(studentCourseDetails.level.toLowerCase());
-
-              if (isCollegeMatch && isLevelMatch) {
-                hasPermission = true;
-              }
-            }
-          } catch (err) {
-            console.error('Error validating permission for college/level:', err);
-          }
-        }
-      }
-
-      if (!hasPermission) {
+    // Check course/college permissions for sub-admin / custom admin (course from SQL when available)
+    const adminScope = await resolveAdminLeaveScope(req.admin);
+    if (adminScope.isScoped) {
+      const enrichedStudent = await enrichStudentAcademics(leave.student, { skipFeesAndConcessions: true });
+      if (!matchesAcademicFilters(enrichedStudent, adminScope)) {
         throw createError(403, 'You do not have permission to approve leave requests for this student\'s course');
       }
     }
@@ -1497,7 +1497,7 @@ export const rejectLeaveRequest = async (req, res, next) => {
     const leave = await Leave.findById(leaveId)
       .populate({
         path: 'student',
-        select: 'name parentPhone gender course',
+        select: 'name rollNumber admissionNumber parentPhone gender course branch college',
         populate: [
           { path: 'course', select: 'name code' },
           { path: 'branch', select: 'name code' }
@@ -1508,12 +1508,12 @@ export const rejectLeaveRequest = async (req, res, next) => {
       throw createError(404, 'Leave request not found');
     }
 
-    // Check course permissions for sub-admin / custom admin
-    if (['sub_admin', 'custom'].includes(req.admin.role) && req.admin.permissions && req.admin.permissions.includes('leave_management')) {
-      if (req.admin.leaveManagementCourses && req.admin.leaveManagementCourses.length > 0) {
-        if (!req.admin.leaveManagementCourses.includes(leave.student.course.toString())) {
-          throw createError(403, 'You do not have permission to reject leave requests for this student\'s course');
-        }
+    // Check course/college permissions for sub-admin / custom admin
+    const adminScope = await resolveAdminLeaveScope(req.admin);
+    if (adminScope.isScoped) {
+      const enrichedStudent = await enrichStudentAcademics(leave.student, { skipFeesAndConcessions: true });
+      if (!matchesAcademicFilters(enrichedStudent, adminScope)) {
+        throw createError(403, 'You do not have permission to reject leave requests for this student\'s course');
       }
     }
 
