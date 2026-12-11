@@ -41,7 +41,8 @@ import {
   isLockerOccupiedForAcademicYear,
   countActiveHostelRequestsForYear,
   countAllLiveActiveHostelRequests,
-  countAllHostelRequestsForYear
+  countAllHostelRequestsForYear,
+  getStudentIdsByOccupancyCategory
 } from '../utils/roomOccupancyUtils.js';
 import { photoToBase64ForExport } from '../utils/studentPhotoService.js';
 import {
@@ -1207,7 +1208,10 @@ export const getStudents = async (req, res, next) => {
       const query = { role: 'student' };
 
       if (gender) query.gender = gender;
-      if (category) query.category = category;
+      if (category) {
+        const occStudentIds = await getStudentIdsByOccupancyCategory({ category, hostel, roomNumber });
+        query._id = { $in: occStudentIds || [] };
+      }
       if (roomNumber) query.roomNumber = roomNumber;
       if (batch) query.batch = batch;
       if (hostel) query.hostel = hostel;

@@ -16,6 +16,7 @@ import {
 import { normalizeToISTStartOfDay, getISTStartOfDay, getISTEndOfDay } from '../utils/dateUtils.js';
 import notificationService from '../utils/notificationService.js';
 import { fetchStudentsForAcademicYear } from '../utils/applicationExpiryService.js';
+import { getStudentIdsByOccupancyCategory } from '../utils/roomOccupancyUtils.js';
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const toISTDateStr = (d) => {
@@ -52,16 +53,12 @@ const resolveWardenStudentScope = (admin, queryGender, queryHostel) => {
 };
 
 // Shared helpers: same student pool as Take Attendance (getStudentsForAttendance)
-const buildActiveStudentsQuery = ({ gender, category, roomNumber, hostel }) => {
+const buildActiveStudentsQuery = async ({ gender, category, roomNumber, hostel }) => {
   const query = { role: 'student', applicationStatus: { $in: ['Active', 'Extended'] } };
   if (gender?.trim()) query.gender = gender.trim();
   if (category?.trim()) {
-    const catVal = category.trim();
-    if (mongoose.Types.ObjectId.isValid(catVal)) {
-      query.$or = [{ hostelCategory: catVal }, { category: catVal }];
-    } else {
-      query.category = catVal;
-    }
+    const occStudentIds = await getStudentIdsByOccupancyCategory({ category, hostel, roomNumber });
+    query._id = { $in: occStudentIds || [] };
   }
   if (roomNumber?.trim()) query.roomNumber = roomNumber.trim();
   if (hostel) query.hostel = hostel;
@@ -224,7 +221,7 @@ export const getStudentsForAttendance = async (req, res, next) => {
         return studentCurrentYearStart <= requestedYearStart;
       });
     } else {
-      const query = buildActiveStudentsQuery({ gender, category, roomNumber, hostel });
+      const query = await buildActiveStudentsQuery({ gender, category, roomNumber, hostel });
 
       if (academicFilters.allowedCourses?.length > 0 && !course) {
         query.course = { $in: academicFilters.allowedCourses };
@@ -614,7 +611,7 @@ export const getAttendanceForDate = async (req, res, next) => {
         return studentCurrentYearStart <= requestedYearStart;
       });
     } else {
-      const studentQuery = buildActiveStudentsQuery({
+      const studentQuery = await buildActiveStudentsQuery({
         gender,
         category: req.query.category,
         roomNumber: req.query.roomNumber,
@@ -868,7 +865,7 @@ export const getAttendanceForDateRange = async (req, res, next) => {
     } else {
       // Live mode: only currently active/extended hostel students
       const activeStudents = await User.find(
-        buildActiveStudentsQuery({ gender, hostel, category: req.query.category, roomNumber: req.query.roomNumber })
+        await buildActiveStudentsQuery({ gender, hostel, category: req.query.category, roomNumber: req.query.roomNumber })
       )
         .select('_id')
         .lean();

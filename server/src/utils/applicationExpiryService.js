@@ -810,7 +810,13 @@ export const fetchStudentsForAcademicYear = async ({
   if (batch) liveQuery.batch = batch;
   if (roomFilter) liveQuery.roomNumber = roomFilter;
   if (hostel) liveQuery.hostel = hostel;
-  if (category) liveQuery.category = category;
+  if (category) {
+    if (categoryIds && categoryIds.length > 0) {
+      liveQuery.hostelCategory = { $in: categoryIds };
+    } else {
+      liveQuery._id = { $in: [] };
+    }
+  }
   // Note: hostelStatus is not restricted in MongoDB queries here to allow mapping currently inactive students who were active back then.
   if (search) {
     const searchRegex = new RegExp(search, 'i');

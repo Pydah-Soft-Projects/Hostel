@@ -182,6 +182,40 @@ export const countActiveHostelRequestsForYear = async (academicYear) => {
   });
 };
 
+/**
+ * Resolve active student IDs for a category filter using RoomOccupancyHistory
+ * (source of truth for room-assigned categories, instead of User.category).
+ */
+export const getStudentIdsByOccupancyCategory = async ({ category, hostel, roomNumber }) => {
+  if (!category || !String(category).trim()) return null;
+  const catVal = String(category).trim();
+  const mongoose = (await import('mongoose')).default;
+  const HostelCategory = (await import('../models/HostelCategory.js')).default;
+  const RoomOccupancyHistory = (await import('../models/RoomOccupancyHistory.js')).default;
+
+  let categoryIds = [];
+  if (mongoose.Types.ObjectId.isValid(catVal)) {
+    categoryIds = [catVal];
+  } else {
+    const escaped = catVal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const catQuery = { name: new RegExp(`^${escaped}$`, 'i') };
+    if (hostel) catQuery.hostel = hostel;
+    const catDocs = await HostelCategory.find(catQuery).select('_id').lean();
+    categoryIds = catDocs.map((c) => c._id);
+  }
+
+  if (categoryIds.length === 0) return [];
+
+  const occQuery = {
+    allocatedTo: null,
+    hostelCategory: { $in: categoryIds }
+  };
+  if (hostel) occQuery.hostel = hostel;
+  if (roomNumber && String(roomNumber).trim()) occQuery.roomNumber = String(roomNumber).trim();
+
+  return RoomOccupancyHistory.find(occQuery).distinct('student');
+};
+
 export {
   countLiveActiveRequestsInRoom,
   countAllRequestsInRoomForAcademicYear,
