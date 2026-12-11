@@ -39,7 +39,8 @@
     "three": "^0.181.0",
     "vite-plugin-pwa": "^1.1.0",
     "workbox-window": "^7.3.0",
-    "xlsx": "^0.18.5"
+    "xlsx": "^0.18.5",
+    "xlsx-js-style": "^1.2.0"
   },
   "devDependencies": {
     "@types/react": "^18.2.15",

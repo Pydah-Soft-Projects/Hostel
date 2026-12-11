@@ -22,7 +22,7 @@ import { toast } from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { useCoursesBranches } from '../../context/CoursesBranchesContext';
 import { useDebounce } from '../../hooks/useDebounce';
-import * as XLSX from 'xlsx';
+import XLSX from 'xlsx-js-style';
 
 const getDefaultAcademicYear = () => {
   const year = new Date().getFullYear();
@@ -635,7 +635,7 @@ const ViewAttendance = ({ onStatsUpdate }) => {
     return organizedAttendance;
   };
 
-  // Generate Excel Report
+  // Generate Excel Report (Hierarchical: Hostel -> Category -> Room -> Students)
   const generateExcel = async () => {
     if (attendance.length === 0) {
       toast.error('No attendance data to generate report');
@@ -644,159 +644,667 @@ const ViewAttendance = ({ onStatsUpdate }) => {
 
     setGeneratingExcel(true);
     try {
-      // Get comprehensive report data from backend
-      const params = buildFilterParams({
-        startDate: viewMode === 'date' ? selectedDate : dateRange.startDate,
-        endDate: viewMode === 'date' ? selectedDate : dateRange.endDate
-      });
+      const toISTDateKey = (d) => {
+        if (!d) return '';
+        const dt = new Date(d);
+        if (Number.isNaN(dt.getTime())) return '';
+        const ist = new Date(dt.getTime() + 5.5 * 60 * 60 * 1000);
+        const y = ist.getUTCFullYear();
+        const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(ist.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      };
 
-      const endpoint = getAttendanceEndpoint('report');
-      const response = await api.get(`${endpoint}?${params}`);
+      const resolveHostelName = (hostelVal) => {
+        if (!hostelVal) return 'Unassigned Hostel';
+        if (typeof hostelVal === 'object' && hostelVal.name) return hostelVal.name;
+        const found = hostels.find(h => String(h._id) === String(hostelVal));
+        if (found?.name) return found.name;
+        const str = String(hostelVal);
+        return /^[0-9a-f]{24}$/i.test(str) ? 'Hostel' : str;
+      };
 
-      if (!response.data.success) {
-        throw new Error('Failed to fetch report data');
+      const resolveCategoryName = (catVal) => {
+        if (!catVal) return '-';
+        if (typeof catVal === 'object' && catVal.name) return catVal.name;
+        const found = categories.find(c => String(c._id) === String(catVal));
+        if (found?.name) return found.name;
+        const str = String(catVal);
+        return /^[0-9a-f]{24}$/i.test(str) ? '-' : str;
+      };
+
+      // Normalize both 'date' and 'range' modes into unified student entries
+      const normalizedEntries = viewMode === 'date'
+        ? organizedAttendance
+            .filter(rec => rec?.student)
+            .map(rec => {
+              const stStatus = getAttendanceStatus(rec);
+              const presentDays = stStatus === 'Present' ? 1 : 0;
+              const partialDays = stStatus === 'Partial' ? 1 : 0;
+              const absentDays = stStatus === 'Absent' ? 1 : 0;
+              const leaveDays = stStatus === 'On Leave' ? 1 : 0;
+              const eligible = Math.max(1 - leaveDays, 0);
+              const pct = eligible > 0 ? Math.round(((presentDays + partialDays * 0.33) / eligible) * 100) : 0;
+              return {
+                student: rec.student,
+                attendanceRecords: [rec],
+                summary: {
+                  totalDays: 1,
+                  presentDays,
+                  partialDays,
+                  absentDays,
+                  leaveDays,
+                  attendancePercentage: pct
+                }
+              };
+            })
+        : organizedAttendance.filter(entry => entry?.student);
+
+      if (normalizedEntries.length === 0) {
+        toast.error('No attendance data to generate report');
+        return;
       }
 
-      const { attendance: attendanceData, statistics, reportInfo } = response.data.data;
+      // Build ordered date list
+      const dateList = viewMode === 'date'
+        ? [selectedDate]
+        : (() => {
+            const firstRecs = normalizedEntries[0]?.attendanceRecords || [];
+            return firstRecs.map(r => toISTDateKey(r.date)).filter(Boolean);
+          })();
 
-      // Create workbook and worksheet
-      const workbook = XLSX.utils.book_new();
+      const formatShortDate = (isoDate) => {
+        const [y, m, d] = String(isoDate).split('-').map(Number);
+        if (!y || !m || !d) return isoDate;
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return `${String(d).padStart(2, '0')} ${months[m - 1] || ''}`;
+      };
 
-      // Get unique dates for column headers
-      const uniqueDates = [...new Set(attendanceData.map(att => new Date(att.date).toISOString().split('T')[0]))].sort();
+      const formatCellDayCode = (rec) => {
+        if (!rec) return { text: '-', status: 'none' };
+        const st = getAttendanceStatus(rec);
+        if (st === 'On Leave') return { text: 'L', status: 'leave' };
+        if (st === 'Present') return { text: 'P', status: 'present' };
+        if (st === 'Absent') return { text: 'A', status: 'absent' };
+        const parts = [];
+        if (rec.morning) parts.push('M');
+        if (rec.evening) parts.push('E');
+        if (rec.night) parts.push('N');
+        return { text: parts.length > 0 ? parts.join('/') : 'PT', status: 'partial' };
+      };
 
-      // Create table headers
-      const tableHeaders = ['S.No', 'Name', 'Roll Number', 'Course', 'Branch'];
-
-      // Add date columns
-      uniqueDates.forEach(date => {
-        tableHeaders.push(date);
-      });
-
-      // Create the worksheet with headers first
-      const headerData = [tableHeaders];
-      const worksheet = XLSX.utils.aoa_to_sheet(headerData);
-
-      // Apply bold styling to headers immediately
-      tableHeaders.forEach((header, index) => {
-        const cellRef = XLSX.utils.encode_cell({ r: 0, c: index });
-        if (worksheet[cellRef]) {
-          worksheet[cellRef].s = {
-            font: { bold: true, size: 14 },
-            fill: { fgColor: { rgb: "4472C4" } },
-            alignment: { horizontal: "center", vertical: "center" },
-            border: {
-              top: { style: "thin" },
-              bottom: { style: "thin" },
-              left: { style: "thin" },
-              right: { style: "thin" }
-            }
+      // Fetch rooms so Hostel & Category reflect the physical Room's category (matching Electricity Bill Report)
+      const roomMetaByHostelAndNum = new Map();
+      const roomMetaByNum = new Map();
+      try {
+        const roomsEndpoint = user?.role === 'warden' ? '/api/rooms/warden' : '/api/admin/rooms';
+        const roomsRes = await api.get(roomsEndpoint);
+        const allRooms = roomsRes.data?.data?.rooms || roomsRes.data?.data || [];
+        allRooms.forEach(rm => {
+          const rNum = rm.roomNumber ? String(rm.roomNumber) : '';
+          if (!rNum) return;
+          const rHostelId = rm.hostel?._id ? String(rm.hostel._id) : (rm.hostel ? String(rm.hostel) : '');
+          const meta = {
+            hostelLabel: resolveHostelName(rm.hostel),
+            categoryLabel: resolveCategoryName(rm.category)
           };
-        }
-      });
-
-      // Group attendance by student
-      const studentAttendanceMap = new Map();
-
-      attendanceData.forEach(att => {
-        if (!att.student) return;
-
-        const studentId = att.student._id;
-        if (!studentAttendanceMap.has(studentId)) {
-          studentAttendanceMap.set(studentId, {
-            student: att.student,
-            attendance: {}
-          });
-        }
-
-        const dateStr = new Date(att.date).toISOString().split('T')[0];
-        studentAttendanceMap.get(studentId).attendance[dateStr] = {
-          morning: att.morning || false,
-          evening: att.evening || false,
-          night: att.night || false,
-          isOnLeave: att.student.isOnLeave || false
-        };
-      });
-
-      // Create table data
-      const tableData = [];
-      let serialNumber = 1;
-
-      studentAttendanceMap.forEach((studentData, studentId) => {
-        const { student, attendance } = studentData;
-
-        const row = [
-          serialNumber++,
-          student.name || 'Unknown',
-          student.rollNumber || 'N/A',
-          getCourseName(student.course),
-          getBranchName(student.branch)
-        ];
-
-        // Add attendance for each date
-        uniqueDates.forEach(date => {
-          const dateAttendance = attendance[date];
-          if (dateAttendance) {
-            // Check if student is on leave for this date
-            const isOnLeave = dateAttendance.isOnLeave;
-
-            const morning = isOnLeave ? '🏠' : (dateAttendance.morning ? '✅' : '❌');
-            const evening = isOnLeave ? '🏠' : (dateAttendance.evening ? '✅' : '❌');
-            const night = isOnLeave ? '🏠' : (dateAttendance.night ? '✅' : '❌');
-            row.push(`${morning} | ${evening} | ${night}`);
-          } else {
-            row.push('-'); // No attendance record
+          if (rHostelId) {
+            roomMetaByHostelAndNum.set(`${rHostelId}|${rNum}`, meta);
+          }
+          if (!roomMetaByNum.has(rNum)) {
+            roomMetaByNum.set(rNum, meta);
           }
         });
+      } catch (rmErr) {
+        console.warn('Could not fetch rooms metadata for Excel grouping, falling back to student fields:', rmErr);
+      }
 
-        tableData.push(row);
+      // Group hierarchically: Hostel -> Category -> Room -> Students
+      const hostelCatMap = new Map();
+      normalizedEntries.forEach(entry => {
+        const st = entry.student;
+        const roomLabel = st.roomNumber ? String(st.roomNumber) : 'Unassigned';
+        const stHostelId = st.hostel?._id ? String(st.hostel._id) : (st.hostel ? String(st.hostel) : '');
+        const roomMeta =
+          (stHostelId && roomLabel !== 'Unassigned' ? roomMetaByHostelAndNum.get(`${stHostelId}|${roomLabel}`) : null) ||
+          (roomLabel !== 'Unassigned' ? roomMetaByNum.get(roomLabel) : null);
+
+        const hostelLabel = roomMeta?.hostelLabel || resolveHostelName(st.hostel);
+        const categoryLabel = (roomMeta?.categoryLabel && roomMeta.categoryLabel !== '-')
+          ? roomMeta.categoryLabel
+          : resolveCategoryName(st.category);
+        const hcKey = `${hostelLabel}__${categoryLabel}`;
+
+        if (!hostelCatMap.has(hcKey)) {
+          hostelCatMap.set(hcKey, {
+            hostelLabel,
+            categoryLabel,
+            roomsMap: new Map()
+          });
+        }
+        const hcGroup = hostelCatMap.get(hcKey);
+        if (!hcGroup.roomsMap.has(roomLabel)) {
+          hcGroup.roomsMap.set(roomLabel, []);
+        }
+        hcGroup.roomsMap.get(roomLabel).push(entry);
       });
 
-      // Add table data to worksheet
-      XLSX.utils.sheet_add_aoa(worksheet, tableData, { origin: 'A2' });
+      const sortedGroups = Array.from(hostelCatMap.values())
+        .sort((a, b) => {
+          const hCmp = a.hostelLabel.localeCompare(b.hostelLabel, undefined, { numeric: true });
+          if (hCmp !== 0) return hCmp;
+          return a.categoryLabel.localeCompare(b.categoryLabel, undefined, { numeric: true });
+        })
+        .map(g => ({
+          ...g,
+          rooms: Array.from(g.roomsMap.entries())
+            .sort(([rA], [rB]) => String(rA).localeCompare(String(rB), undefined, { numeric: true }))
+            .map(([roomNumber, students]) => ({
+              roomNumber,
+              students: students.sort((a, b) =>
+                String(a.student.name || '').localeCompare(String(b.student.name || ''))
+              )
+            }))
+        }));
 
-      // Apply styling to the worksheet
-      const range = XLSX.utils.decode_range(worksheet['!ref']);
+      // Shared styles
+      const thinBorder = {
+        top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+        bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+        left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+        right: { style: 'thin', color: { rgb: 'CBD5E1' } }
+      };
+      const darkBorder = {
+        top: { style: 'thin', color: { rgb: '94A3B8' } },
+        bottom: { style: 'thin', color: { rgb: '94A3B8' } },
+        left: { style: 'thin', color: { rgb: '94A3B8' } },
+        right: { style: 'thin', color: { rgb: '94A3B8' } }
+      };
 
-      // Set column widths for better readability
-      const columnWidths = [];
-      tableHeaders.forEach((header, index) => {
-        if (index === 0) columnWidths.push(8); // S.No
-        else if (index === 1) columnWidths.push(25); // Name
-        else if (index === 2) columnWidths.push(15); // Roll Number
-        else if (index === 3) columnWidths.push(15); // Course
-        else if (index === 4) columnWidths.push(25); // Branch
-        else columnWidths.push(18); // Date columns
+      const fixedHeaders = [
+        '#',
+        'Student Name',
+        'Admission No',
+        'PIN / Roll No',
+        'Course & Branch',
+        'Total Days',
+        'Present',
+        'Partial',
+        'Absent',
+        'Leave',
+        'Attendance %'
+      ];
+      const allHeaders = [...fixedHeaders, ...dateList.map(formatShortDate)];
+      const totalCols = allHeaders.length;
+      const lastColIdx = totalCols - 1;
+
+      // Active filter summary string
+      const activeFilterParts = [];
+      if (filters.hostel) activeFilterParts.push(`Hostel: ${resolveHostelName(filters.hostel)}`);
+      if (filters.category) activeFilterParts.push(`Category: ${resolveCategoryName(filters.category)}`);
+      if (filters.roomNumber) activeFilterParts.push(`Room: ${filters.roomNumber}`);
+      if (filters.course) activeFilterParts.push(`Course: ${getCourseName(filters.course)}`);
+      if (filters.branch) activeFilterParts.push(`Branch: ${getBranchName(filters.branch)}`);
+      if (filters.gender) activeFilterParts.push(`Gender: ${filters.gender}`);
+      if (filters.status) activeFilterParts.push(`Status: ${filters.status}`);
+      if (filters.studentId?.trim()) activeFilterParts.push(`Search: ${filters.studentId.trim()}`);
+      if (analyticsMode === 'ay' && filters.academicYear) activeFilterParts.push(`AY: ${filters.academicYear}`);
+
+      const periodLabel = viewMode === 'date'
+        ? `Date: ${selectedDate}`
+        : `Period: ${dateRange.startDate} to ${dateRange.endDate}`;
+      const filterSummary = activeFilterParts.length > 0
+        ? activeFilterParts.join('  |  ')
+        : 'All Students';
+
+      // Overall totals for KPI strip
+      const overallTotals = normalizedEntries.reduce(
+        (acc, e) => {
+          acc.students += 1;
+          acc.totalDays += e.summary.totalDays || 0;
+          acc.present += e.summary.presentDays || 0;
+          acc.partial += e.summary.partialDays || 0;
+          acc.absent += e.summary.absentDays || 0;
+          acc.leave += e.summary.leaveDays || 0;
+          return acc;
+        },
+        { students: 0, totalDays: 0, present: 0, partial: 0, absent: 0, leave: 0 }
+      );
+      const overallEligible = Math.max(overallTotals.totalDays - overallTotals.leave, 0);
+      const overallAvgPct = overallEligible > 0
+        ? Math.round(((overallTotals.present + overallTotals.partial * 0.33) / overallEligible) * 100)
+        : 0;
+
+      const aoa = [];
+      const merges = [];
+      const rowMeta = []; // stores styling instructions per row index
+
+      // Row 0: Title Banner
+      aoa.push(['PYDAH HOSTEL MANAGEMENT SYSTEM — ATTENDANCE REPORT', ...Array(lastColIdx).fill('')]);
+      merges.push({ s: { r: 0, c: 0 }, e: { r: 0, c: lastColIdx } });
+      rowMeta.push({ type: 'title' });
+
+      // Row 1: Period + Filters
+      aoa.push([
+        `Generated: ${new Date().toLocaleString('en-IN')}   |   ${periodLabel}   |   Filters: ${filterSummary}`,
+        ...Array(lastColIdx).fill('')
+      ]);
+      merges.push({ s: { r: 1, c: 0 }, e: { r: 1, c: lastColIdx } });
+      rowMeta.push({ type: 'subtitle' });
+
+      // Row 2: Blank spacer
+      aoa.push(Array(totalCols).fill(''));
+      rowMeta.push({ type: 'spacer' });
+
+      // Row 3 & 4: KPI Summary Strip
+      aoa.push([
+        'Total Students',
+        'Total Student-Days',
+        'Present Days',
+        'Partial Days',
+        'Absent Days',
+        'On Leave Days',
+        'Overall Attendance %',
+        ...Array(Math.max(0, totalCols - 7)).fill('')
+      ]);
+      rowMeta.push({ type: 'kpiHeader' });
+
+      aoa.push([
+        overallTotals.students,
+        overallTotals.totalDays,
+        overallTotals.present,
+        overallTotals.partial,
+        overallTotals.absent,
+        overallTotals.leave,
+        `${overallAvgPct}%`,
+        ...Array(Math.max(0, totalCols - 7)).fill('')
+      ]);
+      rowMeta.push({ type: 'kpiValue' });
+
+      // Row 5: Legend row
+      aoa.push([
+        'Legend:  P = Full Present  |  M/E/N = Partial (Sessions Present)  |  A = Absent  |  L = On Approved Leave  |  - = Not Marked',
+        ...Array(lastColIdx).fill('')
+      ]);
+      merges.push({ s: { r: 5, c: 0 }, e: { r: 5, c: lastColIdx } });
+      rowMeta.push({ type: 'legend' });
+
+      // Row 6: Blank spacer
+      aoa.push(Array(totalCols).fill(''));
+      rowMeta.push({ type: 'spacer' });
+
+      // Room Summary sheet rows
+      const roomSummaryRows = [];
+
+      // Hierarchical body
+      sortedGroups.forEach((group) => {
+        const groupBannerRowIdx = aoa.length;
+        aoa.push([
+          `${group.hostelLabel.toUpperCase()} — CATEGORY ${group.categoryLabel.toUpperCase()}`,
+          ...Array(lastColIdx).fill('')
+        ]);
+        merges.push({ s: { r: groupBannerRowIdx, c: 0 }, e: { r: groupBannerRowIdx, c: lastColIdx } });
+        rowMeta.push({ type: 'groupBanner' });
+
+        group.rooms.forEach((roomBlock) => {
+          const roomTotals = roomBlock.students.reduce(
+            (acc, e) => {
+              acc.totalDays += e.summary.totalDays || 0;
+              acc.present += e.summary.presentDays || 0;
+              acc.partial += e.summary.partialDays || 0;
+              acc.absent += e.summary.absentDays || 0;
+              acc.leave += e.summary.leaveDays || 0;
+              return acc;
+            },
+            { totalDays: 0, present: 0, partial: 0, absent: 0, leave: 0 }
+          );
+          const roomEligible = Math.max(roomTotals.totalDays - roomTotals.leave, 0);
+          const roomAvgPct = roomEligible > 0
+            ? Math.round(((roomTotals.present + roomTotals.partial * 0.33) / roomEligible) * 100)
+            : 0;
+
+          roomSummaryRows.push({
+            hostel: group.hostelLabel,
+            category: group.categoryLabel,
+            roomNumber: roomBlock.roomNumber,
+            studentCount: roomBlock.students.length,
+            ...roomTotals,
+            avgPct: roomAvgPct
+          });
+
+          // Room sub-header
+          const roomHeaderRowIdx = aoa.length;
+          aoa.push([
+            `Room ${roomBlock.roomNumber}   |   Students: ${roomBlock.students.length}   |   Room Attendance: ${roomAvgPct}%`,
+            ...Array(lastColIdx).fill('')
+          ]);
+          merges.push({ s: { r: roomHeaderRowIdx, c: 0 }, e: { r: roomHeaderRowIdx, c: lastColIdx } });
+          rowMeta.push({ type: 'roomHeader' });
+
+          // Table header row
+          aoa.push(allHeaders);
+          rowMeta.push({ type: 'tableHeader' });
+
+          // Student rows
+          roomBlock.students.forEach((entry, sIdx) => {
+            const st = entry.student;
+            const recByDate = new Map();
+            (entry.attendanceRecords || []).forEach(r => {
+              const dk = toISTDateKey(r.date);
+              if (dk) recByDate.set(dk, r);
+            });
+
+            const courseName = getCourseName(st.course);
+            const branchName = getBranchName(st.branch);
+            const courseBranch = [courseName, branchName].filter(Boolean).join(' - ') || '-';
+
+            const dayCells = dateList.map(d => formatCellDayCode(recByDate.get(d)));
+
+            aoa.push([
+              sIdx + 1,
+              st.name || 'Unknown',
+              st.admissionNumber || '-',
+              st.pin_no || st.rollNumber || '-',
+              courseBranch,
+              entry.summary.totalDays,
+              entry.summary.presentDays,
+              entry.summary.partialDays,
+              entry.summary.absentDays,
+              entry.summary.leaveDays,
+              `${entry.summary.attendancePercentage}%`,
+              ...dayCells.map(dc => dc.text)
+            ]);
+            rowMeta.push({
+              type: 'studentRow',
+              zebra: sIdx % 2 === 1,
+              pct: entry.summary.attendancePercentage,
+              dayStatuses: dayCells.map(dc => dc.status)
+            });
+          });
+
+          // Room total / summary row
+          aoa.push([
+            '',
+            `Room ${roomBlock.roomNumber} Total (${roomBlock.students.length} students)`,
+            '',
+            '',
+            '',
+            roomTotals.totalDays,
+            roomTotals.present,
+            roomTotals.partial,
+            roomTotals.absent,
+            roomTotals.leave,
+            `${roomAvgPct}%`,
+            ...Array(dateList.length).fill('')
+          ]);
+          rowMeta.push({ type: 'roomTotal' });
+
+          // Blank spacer between rooms
+          aoa.push(Array(totalCols).fill(''));
+          rowMeta.push({ type: 'spacer' });
+        });
       });
-      worksheet['!cols'] = columnWidths.map(width => ({ width }));
 
-      // Style the data rows with borders
-      for (let row = 2; row < 2 + tableData.length; row++) {
-        for (let col = 0; col <= range.e.c; col++) {
-          const cellRef = XLSX.utils.encode_cell({ r: row, c: col });
-          if (worksheet[cellRef]) {
+      const workbook = XLSX.utils.book_new();
+      const worksheet = XLSX.utils.aoa_to_sheet(aoa);
+      worksheet['!merges'] = merges;
+
+      // Row heights
+      worksheet['!rows'] = rowMeta.map((meta) => {
+        if (meta.type === 'title') return { hpt: 28 };
+        if (meta.type === 'subtitle') return { hpt: 20 };
+        if (meta.type === 'groupBanner') return { hpt: 24 };
+        if (meta.type === 'roomHeader') return { hpt: 21 };
+        if (meta.type === 'tableHeader') return { hpt: 22 };
+        if (meta.type === 'roomTotal') return { hpt: 20 };
+        if (meta.type === 'spacer') return { hpt: 10 };
+        return { hpt: 19 };
+      });
+
+      // Column widths
+      const colWidths = [
+        { wch: 5 },  // #
+        { wch: 26 }, // Student Name
+        { wch: 15 }, // Admission No
+        { wch: 16 }, // PIN / Roll No
+        { wch: 22 }, // Course & Branch
+        { wch: 11 }, // Total Days
+        { wch: 9 },  // Present
+        { wch: 9 },  // Partial
+        { wch: 9 },  // Absent
+        { wch: 9 },  // Leave
+        { wch: 13 }, // Attendance %
+        ...dateList.map(() => ({ wch: 8 }))
+      ];
+      worksheet['!cols'] = colWidths;
+
+      // Apply rich styles cell by cell
+      for (let r = 0; r < aoa.length; r++) {
+        const meta = rowMeta[r];
+        if (!meta || meta.type === 'spacer') continue;
+
+        for (let c = 0; c < totalCols; c++) {
+          const cellRef = XLSX.utils.encode_cell({ r, c });
+          if (!worksheet[cellRef]) {
+            worksheet[cellRef] = { t: 's', v: '' };
+          }
+
+          if (meta.type === 'title') {
             worksheet[cellRef].s = {
-              font: { size: 11 },
-              border: {
-                top: { style: "thin" },
-                bottom: { style: "thin" },
-                left: { style: "thin" },
-                right: { style: "thin" }
+              font: { bold: true, sz: 14, color: { rgb: 'FFFFFF' } },
+              fill: { fgColor: { rgb: '0F172A' } },
+              alignment: { horizontal: 'center', vertical: 'center' }
+            };
+          } else if (meta.type === 'subtitle') {
+            worksheet[cellRef].s = {
+              font: { sz: 10, color: { rgb: '334155' } },
+              fill: { fgColor: { rgb: 'F1F5F9' } },
+              alignment: { horizontal: 'center', vertical: 'center' },
+              border: thinBorder
+            };
+          } else if (meta.type === 'kpiHeader' && c < 7) {
+            worksheet[cellRef].s = {
+              font: { bold: true, sz: 10, color: { rgb: '0F172A' } },
+              fill: { fgColor: { rgb: 'E2E8F0' } },
+              alignment: { horizontal: 'center', vertical: 'center' },
+              border: darkBorder
+            };
+          } else if (meta.type === 'kpiValue' && c < 7) {
+            const kpiColors = ['1E40AF', '0F172A', '166534', '92400E', '991B1B', '1D4ED8', '0F766E'];
+            worksheet[cellRef].s = {
+              font: { bold: true, sz: 12, color: { rgb: kpiColors[c] || '0F172A' } },
+              fill: { fgColor: { rgb: 'F8FAFC' } },
+              alignment: { horizontal: 'center', vertical: 'center' },
+              border: darkBorder
+            };
+          } else if (meta.type === 'legend') {
+            worksheet[cellRef].s = {
+              font: { italic: true, sz: 9, color: { rgb: '475569' } },
+              fill: { fgColor: { rgb: 'F8FAFC' } },
+              alignment: { horizontal: 'left', vertical: 'center' }
+            };
+          } else if (meta.type === 'groupBanner') {
+            worksheet[cellRef].s = {
+              font: { bold: true, sz: 11, color: { rgb: '0F172A' } },
+              fill: { fgColor: { rgb: 'CBD5E1' } },
+              alignment: { horizontal: 'center', vertical: 'center' },
+              border: darkBorder
+            };
+          } else if (meta.type === 'roomHeader') {
+            worksheet[cellRef].s = {
+              font: { bold: true, sz: 10, color: { rgb: '1E3A8A' } },
+              fill: { fgColor: { rgb: 'EFF6FF' } },
+              alignment: { horizontal: 'left', vertical: 'center' },
+              border: darkBorder
+            };
+          } else if (meta.type === 'tableHeader') {
+            worksheet[cellRef].s = {
+              font: { bold: true, sz: 10, color: { rgb: 'FFFFFF' } },
+              fill: { fgColor: { rgb: '1E3A8A' } },
+              alignment: {
+                horizontal: c >= 1 && c <= 4 ? 'left' : 'center',
+                vertical: 'center',
+                wrapText: true
               },
-              alignment: { horizontal: "center", vertical: "center" }
+              border: darkBorder
+            };
+          } else if (meta.type === 'studentRow') {
+            const bgRgb = meta.zebra ? 'F8FAFC' : 'FFFFFF';
+            let fillRgb = bgRgb;
+            let textRgb = '0F172A';
+            let bold = false;
+
+            if (c === 6) { textRgb = '166534'; bold = true; }
+            else if (c === 7) { textRgb = '92400E'; }
+            else if (c === 8) { textRgb = '991B1B'; bold = true; }
+            else if (c === 9) { textRgb = '1D4ED8'; }
+            else if (c === 10) {
+              bold = true;
+              if (meta.pct >= 90) { fillRgb = 'DCFCE7'; textRgb = '166534'; }
+              else if (meta.pct >= 75) { fillRgb = 'FEF3C7'; textRgb = '92400E'; }
+              else { fillRgb = 'FEE2E2'; textRgb = '991B1B'; }
+            } else if (c >= 11) {
+              const ds = meta.dayStatuses[c - 11];
+              if (ds === 'present') { fillRgb = 'DCFCE7'; textRgb = '166534'; bold = true; }
+              else if (ds === 'partial') { fillRgb = 'FEF3C7'; textRgb = '92400E'; bold = true; }
+              else if (ds === 'absent') { fillRgb = 'FEE2E2'; textRgb = '991B1B'; bold = true; }
+              else if (ds === 'leave') { fillRgb = 'DBEAFE'; textRgb = '1E40AF'; bold = true; }
+              else { textRgb = '94A3B8'; }
+            }
+
+            worksheet[cellRef].s = {
+              font: { sz: 10, bold, color: { rgb: textRgb } },
+              fill: { fgColor: { rgb: fillRgb } },
+              alignment: {
+                horizontal: c >= 1 && c <= 4 ? 'left' : 'center',
+                vertical: 'center'
+              },
+              border: thinBorder
+            };
+          } else if (meta.type === 'roomTotal') {
+            worksheet[cellRef].s = {
+              font: { bold: true, sz: 10, color: { rgb: '0F172A' } },
+              fill: { fgColor: { rgb: 'F1F5F9' } },
+              alignment: {
+                horizontal: c === 1 ? 'left' : 'center',
+                vertical: 'center'
+              },
+              border: darkBorder
             };
           }
         }
       }
 
-      // Add worksheet to workbook
       XLSX.utils.book_append_sheet(workbook, worksheet, 'Attendance Report');
 
-      // Generate filename
+      // Sheet 2: Room Summary
+      const sumHeaders = [
+        'Hostel',
+        'Category',
+        'Room',
+        'Students',
+        'Total Days',
+        'Present',
+        'Partial',
+        'Absent',
+        'Leave',
+        'Attendance %'
+      ];
+      const sumAoa = [
+        ['ROOM-WISE ATTENDANCE SUMMARY', ...Array(sumHeaders.length - 1).fill('')],
+        [`${periodLabel}   |   Filters: ${filterSummary}`, ...Array(sumHeaders.length - 1).fill('')],
+        sumHeaders,
+        ...roomSummaryRows.map(r => [
+          r.hostel,
+          r.category,
+          r.roomNumber,
+          r.studentCount,
+          r.totalDays,
+          r.present,
+          r.partial,
+          r.absent,
+          r.leave,
+          `${r.avgPct}%`
+        ]),
+        [
+          'GRAND TOTAL',
+          '',
+          `${roomSummaryRows.length} Rooms`,
+          overallTotals.students,
+          overallTotals.totalDays,
+          overallTotals.present,
+          overallTotals.partial,
+          overallTotals.absent,
+          overallTotals.leave,
+          `${overallAvgPct}%`
+        ]
+      ];
+
+      const summarySheet = XLSX.utils.aoa_to_sheet(sumAoa);
+      summarySheet['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: sumHeaders.length - 1 } },
+        { s: { r: 1, c: 0 }, e: { r: 1, c: sumHeaders.length - 1 } }
+      ];
+      summarySheet['!cols'] = [
+        { wch: 20 },
+        { wch: 12 },
+        { wch: 12 },
+        { wch: 11 },
+        { wch: 12 },
+        { wch: 10 },
+        { wch: 10 },
+        { wch: 10 },
+        { wch: 10 },
+        { wch: 14 }
+      ];
+      summarySheet['!rows'] = sumAoa.map((_, idx) => ({ hpt: idx === 0 ? 26 : idx === 2 ? 22 : 19 }));
+
+      for (let r = 0; r < sumAoa.length; r++) {
+        for (let c = 0; c < sumHeaders.length; c++) {
+          const ref = XLSX.utils.encode_cell({ r, c });
+          if (!summarySheet[ref]) summarySheet[ref] = { t: 's', v: '' };
+          if (r === 0) {
+            summarySheet[ref].s = {
+              font: { bold: true, sz: 13, color: { rgb: 'FFFFFF' } },
+              fill: { fgColor: { rgb: '0F172A' } },
+              alignment: { horizontal: 'center', vertical: 'center' }
+            };
+          } else if (r === 1) {
+            summarySheet[ref].s = {
+              font: { sz: 10, color: { rgb: '334155' } },
+              fill: { fgColor: { rgb: 'F1F5F9' } },
+              alignment: { horizontal: 'center', vertical: 'center' },
+              border: thinBorder
+            };
+          } else if (r === 2) {
+            summarySheet[ref].s = {
+              font: { bold: true, sz: 10, color: { rgb: 'FFFFFF' } },
+              fill: { fgColor: { rgb: '1E3A8A' } },
+              alignment: { horizontal: c <= 2 ? 'left' : 'center', vertical: 'center' },
+              border: darkBorder
+            };
+          } else if (r === sumAoa.length - 1) {
+            summarySheet[ref].s = {
+              font: { bold: true, sz: 10, color: { rgb: '0F172A' } },
+              fill: { fgColor: { rgb: 'E2E8F0' } },
+              alignment: { horizontal: c <= 2 ? 'left' : 'center', vertical: 'center' },
+              border: darkBorder
+            };
+          } else {
+            summarySheet[ref].s = {
+              font: { sz: 10, color: { rgb: '0F172A' }, bold: c === 9 },
+              fill: { fgColor: { rgb: r % 2 === 0 ? 'F8FAFC' : 'FFFFFF' } },
+              alignment: { horizontal: c <= 2 ? 'left' : 'center', vertical: 'center' },
+              border: thinBorder
+            };
+          }
+        }
+      }
+
+      XLSX.utils.book_append_sheet(workbook, summarySheet, 'Room Summary');
+
       const timestamp = new Date().toISOString().slice(0, 10);
       const filename = `attendance_report_${viewMode === 'date' ? selectedDate : `${dateRange.startDate}_to_${dateRange.endDate}`}_${timestamp}.xlsx`;
-
-      // Save the Excel file
       XLSX.writeFile(workbook, filename);
 
       toast.success('Excel report generated successfully');

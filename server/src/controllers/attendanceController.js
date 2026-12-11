@@ -3,8 +3,8 @@ import Attendance from '../models/Attendance.js';
 import User from '../models/User.js';
 import Leave from '../models/Leave.js';
 import { createError } from '../utils/error.js';
-import { 
-  normalizeCourseName, 
+import {
+  normalizeCourseName,
   getAllowedCourseNames,
   resolveCourseName
 } from '../utils/adminUtils.js';
@@ -44,7 +44,7 @@ const resolveWardenStudentScope = (admin, queryGender, queryHostel) => {
       // Legacy fallback
       gender = admin.hostelType.toLowerCase() === 'boys' ? 'Male'
         : admin.hostelType.toLowerCase() === 'girls' ? 'Female'
-        : queryGender;
+          : queryGender;
     }
   }
 
@@ -326,10 +326,10 @@ export const getStudentsForAttendance = async (req, res, next) => {
     // Combine student data with attendance status
     const studentsWithAttendance = students.map(student => {
       const attendance = attendanceMap.get(student._id.toString());
-      
+
       // Check if student is on approved leave
       const isOnLeave = studentsOnLeave.has(student._id.toString());
-      
+
       return {
         ...student, // No need for .toObject() since we're using lean()
         attendance: attendance ? {
@@ -350,7 +350,7 @@ export const getStudentsForAttendance = async (req, res, next) => {
     });
 
     console.log('🔍 getStudentsForAttendance - Processing complete, returning data');
-    
+
     res.json({
       success: true,
       data: {
@@ -384,7 +384,7 @@ export const takeAttendance = async (req, res, next) => {
         console.log('📌 [takeAttendance] First record sample:', JSON.stringify(attendanceData[0]));
       }
     }
-    
+
     if (!date || !attendanceData || !Array.isArray(attendanceData)) {
       console.error('📌 [takeAttendance] Validation failed: missing date or attendanceData is not an array.');
       throw createError(400, 'Date and attendance data are required');
@@ -394,7 +394,7 @@ export const takeAttendance = async (req, res, next) => {
     const today = normalizeToISTStartOfDay(new Date());
     console.log('📌 [takeAttendance] normalizedDate:', normalizedDate.toISOString());
     console.log('📌 [takeAttendance] today:', today.toISOString());
-    
+
     // Only allow taking attendance for today or past dates
     if (normalizedDate > today) {
       console.error('📌 [takeAttendance] Error: Cannot take attendance for future dates. normalizedDate > today.');
@@ -418,8 +418,8 @@ export const takeAttendance = async (req, res, next) => {
     console.log('📌 [takeAttendance] Sample studentIds:', studentIds.slice(0, 5));
 
     // Batch validate all students at once
-    const validStudents = await User.find({ 
-      _id: { $in: studentIds }, 
+    const validStudents = await User.find({
+      _id: { $in: studentIds },
       role: 'student'
     }).select('_id name joiningDate admitDate createdAt applicationStatus hostelStatus');
 
@@ -441,7 +441,7 @@ export const takeAttendance = async (req, res, next) => {
 
     for (const record of attendanceData) {
       const { studentId, morning, evening, night, notes } = record;
-      
+
       if (!studentId) {
         errors.push({ studentId, error: 'Student ID is required' });
         continue;
@@ -488,13 +488,13 @@ export const takeAttendance = async (req, res, next) => {
       const bulkResult = await Attendance.bulkWrite(bulkOps);
       console.log(`📊 Bulk attendance operation completed: ${bulkResult.upsertedCount} inserted, ${bulkResult.modifiedCount} updated`);
       console.log('📌 [takeAttendance] bulkResult:', JSON.stringify(bulkResult));
-      
+
       // Fetch the created/updated attendance records
       const attendanceIds = [];
       for (const record of validRecords) {
-        const attendance = await Attendance.findOne({ 
-          student: record.studentId, 
-          date: normalizedDate 
+        const attendance = await Attendance.findOne({
+          student: record.studentId,
+          date: normalizedDate
         });
         if (attendance) {
           results.push(attendance);
@@ -514,12 +514,12 @@ export const takeAttendance = async (req, res, next) => {
         const batchSize = 10;
         for (let i = 0; i < validRecords.length; i += batchSize) {
           const batch = validRecords.slice(i, i + batchSize);
-          
+
           // Process batch in parallel
           const notificationPromises = batch.map(async (record) => {
             const student = record.student;
             const studentName = student?.name || 'Student';
-            
+
             try {
               await notificationService.sendToUser(student._id, {
                 type: 'system',
@@ -531,7 +531,7 @@ export const takeAttendance = async (req, res, next) => {
               console.error(`Failed to send notification to student ${student._id}:`, error);
             }
           });
-          
+
           await Promise.all(notificationPromises);
         }
 
@@ -721,7 +721,7 @@ export const getAttendanceForDateRange = async (req, res, next) => {
   try {
     const { startDate, endDate, course, branch, gender: queryGender, studentId, status, academicYear, hostel: queryHostel } = req.query;
     const { gender, hostel } = resolveWardenStudentScope(req.admin, queryGender, queryHostel);
-    
+
     if (!startDate || !endDate) {
       throw createError(400, 'Start date and end date are required');
     }
@@ -781,12 +781,12 @@ export const getAttendanceForDateRange = async (req, res, next) => {
       if (!leave.student) {
         return;
       }
-      
+
       const studentId = leave.student._id.toString();
       if (!studentLeaveDates.has(studentId)) {
         studentLeaveDates.set(studentId, new Set());
       }
-      
+
       if (leave.applicationType === 'Leave') {
         // Add all IST dates in the leave period
         const startStr = toISTDateStr(leave.startDate);
@@ -816,12 +816,12 @@ export const getAttendanceForDateRange = async (req, res, next) => {
           isOnLeave: false
         };
       }
-      
+
       const studentId = att.student._id.toString();
       const leaveDates = studentLeaveDates.get(studentId);
       const dateStr = toISTDateStr(att.date);
       const isOnLeave = Boolean(dateStr && leaveDates && leaveDates.has(dateStr));
-      
+
       return {
         ...att.toObject(),
         student: {
@@ -862,7 +862,7 @@ export const getAttendanceForDateRange = async (req, res, next) => {
       });
 
       const studentIdsFilter = new Set(filteredStudents.map(s => s._id.toString()));
-      attendance = attendance.filter(att => 
+      attendance = attendance.filter(att =>
         att.student && studentIdsFilter.has(att.student._id?.toString() || att.student?.toString())
       );
     } else {
@@ -883,21 +883,21 @@ export const getAttendanceForDateRange = async (req, res, next) => {
     }
 
     if (course) {
-      attendance = attendance.filter(att => 
-        att.student?.course?._id?.toString() === course || 
+      attendance = attendance.filter(att =>
+        att.student?.course?._id?.toString() === course ||
         att.student?.course?.toString() === course
       );
     }
 
     if (branch) {
-      attendance = attendance.filter(att => 
-        att.student?.branch?._id?.toString() === branch || 
+      attendance = attendance.filter(att =>
+        att.student?.branch?._id?.toString() === branch ||
         att.student?.branch?.toString() === branch
       );
     }
 
     if (gender) {
-      attendance = attendance.filter(att => 
+      attendance = attendance.filter(att =>
         att.student?.gender === gender
       );
     }
@@ -915,7 +915,7 @@ export const getAttendanceForDateRange = async (req, res, next) => {
         const isPresent = att.morning && att.evening && att.night;
         const isPartial = (att.morning || att.evening || att.night) && !isPresent;
         const isAbsent = !att.morning && !att.evening && !att.night;
-        
+
         if (status === 'Present') return isPresent;
         if (status === 'Partial') return isPartial;
         if (status === 'Absent') return isAbsent;
@@ -929,7 +929,7 @@ export const getAttendanceForDateRange = async (req, res, next) => {
     const eveningPresent = attendance.filter(att => att.evening).length;
     const nightPresent = attendance.filter(att => att.night).length;
     const fullyPresent = attendance.filter(att => att.morning && att.evening && att.night).length;
-    const partiallyPresent = attendance.filter(att => 
+    const partiallyPresent = attendance.filter(att =>
       (att.morning || att.evening || att.night) && !(att.morning && att.evening && att.night)
     ).length;
     const absent = attendance.filter(att => !att.morning && !att.evening && !att.night).length;
@@ -1237,7 +1237,7 @@ export const getPrincipalAttendanceForDate = async (req, res, next) => {
 
     // Determine allowed courses for the principal
     const allowedCourseNames = await getAllowedCourseNames(principal);
-    
+
     if (allowedCourseNames.length === 0) {
       return res.json({
         success: true,
@@ -1251,8 +1251,8 @@ export const getPrincipalAttendanceForDate = async (req, res, next) => {
     }
 
     // Build query for students
-    const studentQuery = { 
-      role: 'student', 
+    const studentQuery = {
+      role: 'student',
       applicationStatus: { $in: ['Active', 'Extended'] },
       course: { $in: allowedCourseNames }
     };
@@ -1260,10 +1260,10 @@ export const getPrincipalAttendanceForDate = async (req, res, next) => {
     // Add filters if requested
     const { course } = req.query;
     if (course) {
-       const normalizedReq = normalizeCourseName(course);
-       if (allowedCourseNames.some(c => normalizeCourseName(c) === normalizedReq)) {
-         studentQuery.course = course;
-       }
+      const normalizedReq = normalizeCourseName(course);
+      if (allowedCourseNames.some(c => normalizeCourseName(c) === normalizedReq)) {
+        studentQuery.course = course;
+      }
     }
 
     if (allowedCourseNames.length === 1 && principal.branch) {
@@ -1300,7 +1300,7 @@ export const getPrincipalAttendanceForDate = async (req, res, next) => {
       date: normalizedDate
     };
     console.log('🎓 Attendance query:', attendanceQuery);
-    
+
     const attendance = await Attendance.find(attendanceQuery)
       .populate({
         path: 'student',
@@ -1320,7 +1320,7 @@ export const getPrincipalAttendanceForDate = async (req, res, next) => {
         evening: attendance[0].evening
       });
     }
-    
+
     // Debug: Check all attendance records for this date
     const allAttendanceForDate = await Attendance.find({ date: normalizedDate });
     console.log('🎓 Total attendance records for date:', allAttendanceForDate.length);
@@ -1372,17 +1372,17 @@ export const getPrincipalAttendanceForDate = async (req, res, next) => {
     const studentsWithAttendance = students.map(student => {
       const studentAttendance = attendanceMap.get(student._id.toString());
       const isOnLeave = studentsOnLeave.has(student._id.toString());
-      
+
       let status;
       if (isOnLeave) {
         status = 'On Leave';
       } else if (studentAttendance) {
-        status = (studentAttendance.morning && studentAttendance.evening && studentAttendance.night) ? 'Present' : 
-                 (studentAttendance.morning || studentAttendance.evening || studentAttendance.night) ? 'Partial' : 'Absent';
+        status = (studentAttendance.morning && studentAttendance.evening && studentAttendance.night) ? 'Present' :
+          (studentAttendance.morning || studentAttendance.evening || studentAttendance.night) ? 'Partial' : 'Absent';
       } else {
         status = 'Absent';
       }
-      
+
       const result = {
         ...student,
         morning: studentAttendance?.morning || false,
@@ -1392,7 +1392,7 @@ export const getPrincipalAttendanceForDate = async (req, res, next) => {
         notes: studentAttendance?.notes || '',
         isOnLeave: isOnLeave
       };
-      
+
       console.log('🎓 Student attendance:', {
         name: result.name,
         status: result.status,
@@ -1401,7 +1401,7 @@ export const getPrincipalAttendanceForDate = async (req, res, next) => {
         night: result.night,
         isOnLeave: result.isOnLeave
       });
-      
+
       return result;
     });
 
@@ -1463,7 +1463,7 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
   try {
     const { startDate, endDate, branch, gender, studentId, status, course } = req.query;
     const principal = req.principal;
-    
+
     if (!startDate || !endDate) {
       throw createError(400, 'Start date and end date are required');
     }
@@ -1505,17 +1505,17 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
 
     let finalAllowedCourses = allowedCourseNames;
     if (course) {
-       const requestedCourse = course.trim();
-       const normalizedRequested = normalizeCourseName(requestedCourse);
-       const isAllowed = allowedCourseNames.some(c => normalizeCourseName(c) === normalizedRequested);
-       if (isAllowed) {
-         finalAllowedCourses = [requestedCourse];
-       }
+      const requestedCourse = course.trim();
+      const normalizedRequested = normalizeCourseName(requestedCourse);
+      const isAllowed = allowedCourseNames.some(c => normalizeCourseName(c) === normalizedRequested);
+      if (isAllowed) {
+        finalAllowedCourses = [requestedCourse];
+      }
     }
 
     // Build query for students
-    const studentQuery = { 
-      role: 'student', 
+    const studentQuery = {
+      role: 'student',
       applicationStatus: { $in: ['Active', 'Extended'] },
       course: { $in: finalAllowedCourses }
     };
@@ -1572,12 +1572,12 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
       if (!leave.student) {
         return;
       }
-      
+
       const studentId = leave.student._id.toString();
       if (!studentLeaveDates.has(studentId)) {
         studentLeaveDates.set(studentId, new Set());
       }
-      
+
       if (leave.applicationType === 'Leave') {
         // Add all IST dates in the leave period
         const startStr = toISTDateStr(leave.startDate);
@@ -1608,20 +1608,20 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
           status: 'Absent'
         };
       }
-      
+
       const studentId = att.student._id.toString();
       const leaveDates = studentLeaveDates.get(studentId);
       const dateStr = toISTDateStr(att.date);
       const isOnLeave = Boolean(dateStr && leaveDates && leaveDates.has(dateStr));
-      
+
       let status;
       if (isOnLeave) {
         status = 'On Leave';
       } else {
-        status = (att.morning && att.evening && att.night) ? 'Present' : 
-                 (att.morning || att.evening || att.night) ? 'Partial' : 'Absent';
+        status = (att.morning && att.evening && att.night) ? 'Present' :
+          (att.morning || att.evening || att.night) ? 'Partial' : 'Absent';
       }
-      
+
       return {
         ...att.toObject(),
         student: {
@@ -1648,23 +1648,23 @@ export const getPrincipalAttendanceForRange = async (req, res, next) => {
     const totalStudents = students.length;
     const totalDays = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
     const totalPossibleAttendance = totalStudents * totalDays;
-    
+
     const presentRecords = filteredAttendance.filter(att => att.status === 'Present').length;
     const partialRecords = filteredAttendance.filter(att => att.status === 'Partial').length;
     const absentRecords = filteredAttendance.filter(att => att.status === 'Absent').length;
     const onLeaveRecords = filteredAttendance.filter(att => att.status === 'On Leave').length;
-    
-    const overallAttendanceRate = totalPossibleAttendance > 0 ? 
+
+    const overallAttendanceRate = totalPossibleAttendance > 0 ?
       Math.round(((presentRecords + partialRecords) / totalPossibleAttendance) * 100) : 0;
 
     const statistics = {
-          totalStudents,
-          totalDays,
-          presentRecords,
-          partialRecords,
-          absentRecords,
+      totalStudents,
+      totalDays,
+      presentRecords,
+      partialRecords,
+      absentRecords,
       onLeaveRecords,
-          overallAttendanceRate
+      overallAttendanceRate
     };
 
     res.json({
@@ -1702,7 +1702,7 @@ export const getPrincipalStudentCount = async (req, res, next) => {
       applicationStatus: { $in: ['Active', 'Extended'] },
       course: { $in: allowedCourseNames }
     };
-    
+
     // Add branch filter
     if (allowedCourseNames.length === 1 && principal.branch) {
       studentQuery.branch = principal.branch;
@@ -1756,19 +1756,19 @@ export const getPrincipalAttendanceStats = async (req, res, next) => {
     }
 
     // Build query for students
-    const studentQuery = { 
-      role: 'student', 
+    const studentQuery = {
+      role: 'student',
       applicationStatus: { $in: ['Active', 'Extended'] },
       course: { $in: allowedCourseNames }
     };
-    
+
     // Add branch filter if principal has a specific branch assigned AND single course
     if (allowedCourseNames.length === 1 && principal.branch) {
       studentQuery.branch = principal.branch;
     }
-    
+
     const students = await User.find(studentQuery).select('_id name rollNumber course branch year gender roomNumber');
-    
+
     console.log('🎓 Students Found Count:', students.length);
 
 
@@ -1796,8 +1796,8 @@ export const getPrincipalAttendanceStats = async (req, res, next) => {
         morning: att.morning,
         evening: att.evening,
         night: att.night,
-        status: att.morning && att.evening && att.night ? 'Present' : 
-                att.morning || att.evening || att.night ? 'Partial' : 'Absent',
+        status: att.morning && att.evening && att.night ? 'Present' :
+          att.morning || att.evening || att.night ? 'Partial' : 'Absent',
         markedAt: att.markedAt || att.createdAt
       }));
 
@@ -1847,12 +1847,12 @@ export const getPrincipalStudentsByStatus = async (req, res, next) => {
       });
     }
 
-    const studentQuery = { 
-      role: 'student', 
+    const studentQuery = {
+      role: 'student',
       applicationStatus: { $in: ['Active', 'Extended'] },
       course: { $in: allowedCourseNames }
     };
-    
+
     // Add branch filter if principal has a specific branch assigned AND single course
     if (allowedCourseNames.length === 1 && principal.branch) {
       studentQuery.branch = principal.branch;
@@ -1875,7 +1875,7 @@ export const getPrincipalStudentsByStatus = async (req, res, next) => {
       student: { $in: studentIds },
       date: normalizedDate
     };
-    
+
     const attendance = await Attendance.find(attendanceQuery)
       .populate({
         path: 'student',
@@ -1924,17 +1924,17 @@ export const getPrincipalStudentsByStatus = async (req, res, next) => {
     const studentsWithAttendance = students.map(student => {
       const studentAttendance = attendanceMap.get(student._id.toString());
       const isOnLeave = studentsOnLeave.has(student._id.toString());
-      
+
       let status;
       if (isOnLeave) {
         status = 'On Leave';
       } else if (studentAttendance) {
-        status = (studentAttendance.morning && studentAttendance.evening && studentAttendance.night) ? 'Present' : 
-                 (studentAttendance.morning || studentAttendance.evening || studentAttendance.night) ? 'Partial' : 'Absent';
+        status = (studentAttendance.morning && studentAttendance.evening && studentAttendance.night) ? 'Present' :
+          (studentAttendance.morning || studentAttendance.evening || studentAttendance.night) ? 'Partial' : 'Absent';
       } else {
         status = 'Absent';
       }
-      
+
       return {
         ...student,
         morning: studentAttendance?.morning || false,
@@ -1985,7 +1985,7 @@ export const generateAttendanceReport = async (req, res, next) => {
     const { startDate, endDate, course, branch, gender, studentId, status, reportType } = req.query;
     const userRole = req.admin?.role || req.user?.role;
     const principal = req.principal; // Get principal from request
-    
+
     let attendanceData = [];
     let statistics = {};
     let reportInfo = {};
@@ -2028,10 +2028,10 @@ export const generateAttendanceReport = async (req, res, next) => {
 
       attendance = attendance.filter(att => {
         if (!att.student || !att.student.course) return false;
-        
+
         let studentCourse = typeof att.student.course === 'object' ? att.student.course.name : att.student.course;
         const normalizedStudent = normalizeCourseName(studentCourse);
-        
+
         const matchesCourse = normalizedAllowed.includes(normalizedStudent);
         if (!matchesCourse) return false;
 
@@ -2066,12 +2066,12 @@ export const generateAttendanceReport = async (req, res, next) => {
     const studentLeaveDates = new Map();
     approvedLeaves.forEach(leave => {
       if (!leave.student) return;
-      
+
       const studentId = leave.student._id.toString();
       if (!studentLeaveDates.has(studentId)) {
         studentLeaveDates.set(studentId, new Set());
       }
-      
+
       if (leave.applicationType === 'Leave') {
         const currentDate = new Date(leave.startDate);
         const endDate = new Date(leave.endDate);
@@ -2095,12 +2095,12 @@ export const generateAttendanceReport = async (req, res, next) => {
           isOnLeave: false
         };
       }
-      
+
       const studentId = att.student._id.toString();
       const leaveDates = studentLeaveDates.get(studentId);
       const dateStr = toISTDateStr(att.date);
       const isOnLeave = Boolean(dateStr && leaveDates && leaveDates.has(dateStr));
-      
+
       return {
         ...att.toObject(),
         student: {
@@ -2113,22 +2113,22 @@ export const generateAttendanceReport = async (req, res, next) => {
     // Apply additional filters (only if not a principal, as principal is already filtered by course)
     if (!principal || principal.role !== 'principal') {
       if (course) {
-        attendance = attendance.filter(att => 
-          att.student?.course?._id?.toString() === course || 
+        attendance = attendance.filter(att =>
+          att.student?.course?._id?.toString() === course ||
           att.student?.course?.toString() === course
         );
       }
     }
 
     if (branch) {
-      attendance = attendance.filter(att => 
-        att.student?.branch?._id?.toString() === branch || 
+      attendance = attendance.filter(att =>
+        att.student?.branch?._id?.toString() === branch ||
         att.student?.branch?.toString() === branch
       );
     }
 
     if (gender) {
-      attendance = attendance.filter(att => 
+      attendance = attendance.filter(att =>
         att.student?.gender === gender
       );
     }
@@ -2138,7 +2138,7 @@ export const generateAttendanceReport = async (req, res, next) => {
         const isPresent = att.morning && att.evening && att.night;
         const isPartial = (att.morning || att.evening || att.night) && !isPresent;
         const isAbsent = !att.morning && !att.evening && !att.night;
-        
+
         if (status === 'Present') return isPresent;
         if (status === 'Partial') return isPartial;
         if (status === 'Absent') return isAbsent;
@@ -2150,12 +2150,12 @@ export const generateAttendanceReport = async (req, res, next) => {
     const totalRecords = attendance.length;
     const totalStudents = new Set(attendance.map(att => att.student?._id)).size;
     const totalDays = Math.ceil((end - start) / (1000 * 60 * 60 * 24)) + 1;
-    
+
     const morningPresent = attendance.filter(att => att.morning).length;
     const eveningPresent = attendance.filter(att => att.evening).length;
     const nightPresent = attendance.filter(att => att.night).length;
     const fullyPresent = attendance.filter(att => att.morning && att.evening && att.night).length;
-    const partiallyPresent = attendance.filter(att => 
+    const partiallyPresent = attendance.filter(att =>
       (att.morning || att.evening || att.night) && !(att.morning && att.evening && att.night)
     ).length;
     const absent = attendance.filter(att => !att.morning && !att.evening && !att.night).length;
@@ -2163,7 +2163,7 @@ export const generateAttendanceReport = async (req, res, next) => {
 
     // Calculate attendance percentages
     const totalPossibleAttendance = totalStudents * totalDays;
-    const overallAttendanceRate = totalPossibleAttendance > 0 ? 
+    const overallAttendanceRate = totalPossibleAttendance > 0 ?
       Math.round(((fullyPresent + partiallyPresent) / totalPossibleAttendance) * 100) : 0;
 
     // Generate analytics by course, branch, and gender
