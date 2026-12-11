@@ -88,6 +88,7 @@ const ElectricityBills = () => {
   const [loadingDefaultRate, setLoadingDefaultRate] = useState(false);
   const [savingDefaultRate, setSavingDefaultRate] = useState(false);
   const [showPrintReport, setShowPrintReport] = useState(false);
+  const [expandedReportRooms, setExpandedReportRooms] = useState(new Set());
   const [feeHeads, setFeeHeads] = useState([]);
   const [loadingFeeHeads, setLoadingFeeHeads] = useState(false);
   const [selectedFeeHeadId, setSelectedFeeHeadId] = useState('');
@@ -703,7 +704,8 @@ const ElectricityBills = () => {
     try {
       const params = {
         ...filters,
-        includeLastBill: false // We want all bills, not just last one
+        includeLastBill: false, // We want all bills, not just last one
+        includeStudentSqlDetails: true
       };
       const response = await api.get('/api/admin/rooms', { params });
       if (response.data.success) {
@@ -726,20 +728,88 @@ const ElectricityBills = () => {
           // Sort bills by month (newest first)
           bills = [...bills].sort((a, b) => b.month.localeCompare(a.month));
 
+          const totalElectricity = bills.reduce((sum, bill) => {
+            if (Array.isArray(bill.studentBills) && bill.studentBills.length > 0) {
+              return sum + bill.studentBills.reduce((s, sb) => s + (Number(sb.electricityAmount ?? sb.amount) || 0), 0);
+            }
+            return sum + (Number(bill.total) || 0);
+          }, 0);
+
+          const totalGenerator = bills.reduce((sum, bill) => {
+            if (Array.isArray(bill.studentBills) && bill.studentBills.length > 0) {
+              return sum + bill.studentBills.reduce((s, sb) => s + (Number(sb.generatorAmount) || 0), 0);
+            }
+            return sum;
+          }, 0);
+
+          const hostelLabel = getHostelLabel(room.hostel) || '-';
+          const categoryLabel = getCategoryLabel(room.category) || '-';
+
+          // Aggregate student-wise shares across the filtered bills
+          const studentMap = new Map();
+          bills.forEach((bill) => {
+            (bill.studentBills || []).forEach((sb) => {
+              const key = String(sb.studentId || sb.studentRollNumber || sb.studentName || '');
+              if (!key) return;
+              const elec = Number(sb.electricityAmount ?? sb.amount) || 0;
+              const gen = Number(sb.generatorAmount) || 0;
+              const amt = Number(sb.amount ?? elec + gen) || 0;
+              const attDays = Number(sb.attendanceDays) || 0;
+              const totDays = Number(sb.totalDaysInMonth) || 0;
+              const existing = studentMap.get(key);
+              if (existing) {
+                existing.electricityAmount += elec;
+                existing.generatorAmount += gen;
+                existing.amount += amt;
+                existing.attendanceDays += attDays;
+                existing.totalDaysInMonth += totDays;
+                if (sb.paymentStatus !== 'paid') existing.paymentStatus = sb.paymentStatus || 'unpaid';
+              } else {
+                studentMap.set(key, {
+                  studentId: sb.studentId,
+                  studentName: sb.studentName || 'Unknown',
+                  admissionNumber: sb.admissionNumber || '-',
+                  pinNumber: sb.pinNumber || sb.studentRollNumber || '-',
+                  attendanceDays: attDays,
+                  totalDaysInMonth: totDays,
+                  electricityAmount: elec,
+                  generatorAmount: gen,
+                  amount: amt
+                });
+              }
+            });
+          });
+          const studentShares = Array.from(studentMap.values()).sort((a, b) =>
+            String(a.studentName).localeCompare(String(b.studentName))
+          );
+
           return {
+            _id: room._id,
             roomNumber: room.roomNumber,
             gender: room.gender,
+            hostel: room.hostel,
+            hostelLabel,
             category: room.category,
+            categoryLabel,
             meterType: room.meterType,
             bills: bills,
+            studentShares,
             totalBills: bills.length,
             totalConsumption: bills.reduce((sum, bill) => sum + (bill.consumption || 0), 0),
-            totalAmount: bills.reduce((sum, bill) => sum + (bill.total || 0), 0)
+            totalElectricity,
+            totalGenerator,
+            totalAmount: totalElectricity + totalGenerator
           };
         });
 
-        // Sort by room number
-        processedData.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber));
+        // Sort by Hostel -> Category -> Room Number
+        processedData.sort((a, b) => {
+          const hostelCmp = a.hostelLabel.localeCompare(b.hostelLabel);
+          if (hostelCmp !== 0) return hostelCmp;
+          const catCmp = a.categoryLabel.localeCompare(b.categoryLabel);
+          if (catCmp !== 0) return catCmp;
+          return String(a.roomNumber || '').localeCompare(String(b.roomNumber || ''), undefined, { numeric: true });
+        });
 
         setReportsData(processedData);
       } else {
@@ -1070,14 +1140,27 @@ const ElectricityBills = () => {
     fetchGeneratorBill(bulkMonth, filters.hostel);
   }, [bulkMonth, filters.hostel]);
 
-  // Handle print report - opens modal
+  useEffect(() => {
+    const onAfterPrint = () => setShowPrintReport(false);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => window.removeEventListener('afterprint', onAfterPrint);
+  }, []);
+
+  // Trigger direct browser print without preview modal
   const handleGenerateReport = () => {
     setShowPrintReport(true);
+    setTimeout(() => {
+      window.print();
+    }, 100);
   };
 
-  // Handle actual print
-  const handlePrint = () => {
-    window.print();
+  const toggleReportRoomExpand = (roomKey) => {
+    setExpandedReportRooms((prev) => {
+      const next = new Set(prev);
+      if (next.has(roomKey)) next.delete(roomKey);
+      else next.add(roomKey);
+      return next;
+    });
   };
 
   // Format month for display
@@ -2820,83 +2903,116 @@ const ElectricityBills = () => {
                   <thead className="bg-gray-50">
                     <tr>
                       <th className="px-3 py-2 text-left text-xs font-medium text-gray-600 uppercase sticky left-0 bg-gray-50 z-10">
-                        Room / Category
+                        Hostel / Category / Room
                       </th>
-                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-600 uppercase">
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-600 uppercase">
                         Consumption
                       </th>
-                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-600 uppercase">
-                        Total Amount
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-600 uppercase">
+                        Electricity
                       </th>
-                      <th className="px-3 py-2 text-left text-xs font-medium text-gray-600 uppercase">
-                        Recent Bills
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-600 uppercase">
+                        Diesel / Gen
+                      </th>
+                      <th className="px-3 py-2 text-right text-xs font-medium text-gray-600 uppercase">
+                        Total Amount
                       </th>
                     </tr>
                   </thead>
                   <tbody className="bg-white divide-y divide-gray-200">
                     {reportsData.length === 0 ? (
                       <tr>
-                        <td colSpan="4" className="px-3 py-6 text-center text-xs text-gray-500">
+                        <td colSpan="5" className="px-3 py-6 text-center text-xs text-gray-500">
                           No rooms found
                         </td>
                       </tr>
                     ) : (
-                      reportsData.map((roomData) => (
-                        <tr key={roomData.roomNumber} className="hover:bg-gray-50">
-                          <td className="px-3 py-2 whitespace-nowrap sticky left-0 bg-white z-10">
-                            <div className="flex items-center gap-1.5">
-                              <BuildingOfficeIcon className="w-3.5 h-3.5 text-blue-600" />
-                              <span className="text-xs font-medium text-gray-900">Room {roomData.roomNumber}</span>
-                              <span className="px-1.5 py-0.5 text-xs font-medium bg-blue-100 text-blue-800 rounded">
-                                {getCategoryLabel(roomData.category) || '-'}
-                              </span>
-                            </div>
-                            <div className="text-xs text-gray-500 mt-0.5">
-                              {getHostelLabel(roomData.hostel || roomData.gender) || '-'}
-                            </div>
-                          </td>
-                          <td className="px-3 py-2 whitespace-nowrap">
-                            <span className="text-xs font-semibold text-gray-700">{roomData.totalConsumption.toLocaleString()}</span>
-                            <span className="text-xs text-gray-500 ml-1">units</span>
-                          </td>
-                          <td className="px-3 py-2 whitespace-nowrap">
-                            <span className="text-xs font-semibold text-green-600">
-                              ₹{roomData.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-xs text-gray-700">
-                            {roomData.bills.length === 0 ? (
-                              <span className="text-gray-400">No bills</span>
-                            ) : (
-                              <div className="space-y-1 max-h-32 overflow-y-auto">
-                                {roomData.bills.slice(0, 3).map((bill, idx) => (
-                                  <div key={idx} className="flex items-center justify-between gap-2 py-0.5 border-b border-gray-100 last:border-0">
-                                    <span className="text-xs text-gray-600">
-                                      {new Date(bill.month + '-01').toLocaleDateString('en-US', { month: 'short', year: '2-digit' })}
+                      reportsData.map((roomData) => {
+                        const roomKey = roomData._id || `${roomData.hostelLabel}-${roomData.roomNumber}`;
+                        const isExpanded = expandedReportRooms.has(roomKey);
+                        const hasStudents = (roomData.studentShares || []).length > 0;
+                        return (
+                          <React.Fragment key={roomKey}>
+                            <tr
+                              onClick={() => hasStudents && toggleReportRoomExpand(roomKey)}
+                              className={`hover:bg-gray-50 ${hasStudents ? 'cursor-pointer' : ''}`}
+                            >
+                              <td className="px-3 py-2 whitespace-nowrap sticky left-0 bg-white z-10">
+                                <div className="flex items-center gap-1.5">
+                                  <BuildingOfficeIcon className="w-3.5 h-3.5 text-blue-600" />
+                                  <span className="text-xs font-medium text-gray-900">Room {roomData.roomNumber}</span>
+                                  <span className="px-1.5 py-0.5 text-xs font-medium bg-blue-100 text-blue-800 rounded">
+                                    {roomData.categoryLabel}
+                                  </span>
+                                  {hasStudents && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-medium bg-gray-100 text-gray-700 rounded">
+                                      {roomData.studentShares.length} {roomData.studentShares.length === 1 ? 'student' : 'students'} {isExpanded ? '▲' : '▼'}
                                     </span>
-                                    <span className="text-xs font-semibold text-green-600">
-                                      ₹{Math.round(bill.total || 0).toLocaleString()}
-                                    </span>
-                                    <span className={`text-xs px-1.5 py-0.5 rounded ${bill.paymentStatus === 'paid'
-                                      ? 'bg-green-100 text-green-700'
-                                      : bill.paymentStatus === 'pending'
-                                        ? 'bg-yellow-100 text-yellow-700'
-                                        : 'bg-red-100 text-red-700'
-                                      }`}>
-                                      {bill.paymentStatus === 'paid' ? '✓' : bill.paymentStatus === 'pending' ? '⏳' : '✗'}
-                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-gray-500 mt-0.5">
+                                  {roomData.hostelLabel}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap text-right">
+                                <span className="text-xs font-semibold text-gray-700">{roomData.totalConsumption.toLocaleString()}</span>
+                                <span className="text-xs text-gray-500 ml-1">units</span>
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap text-right">
+                                <span className="text-xs font-semibold text-blue-700">
+                                  ₹{(roomData.totalElectricity || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap text-right">
+                                <span className="text-xs font-semibold text-amber-700">
+                                  ₹{(roomData.totalGenerator || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 whitespace-nowrap text-right">
+                                <span className="text-xs font-semibold text-green-600">
+                                  ₹{roomData.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                                </span>
+                              </td>
+                            </tr>
+                            {isExpanded && hasStudents && (
+                              <tr className="bg-gray-50/80">
+                                <td colSpan="5" className="px-4 py-2.5">
+                                  <div className="overflow-x-auto rounded border border-gray-200 bg-white">
+                                    <table className="min-w-full divide-y divide-gray-200 text-xs">
+                                      <thead className="bg-gray-50">
+                                        <tr>
+                                          <th className="px-3 py-1.5 text-left font-semibold text-gray-600">Student</th>
+                                          <th className="px-3 py-1.5 text-left font-semibold text-gray-600">Admission No</th>
+                                          <th className="px-3 py-1.5 text-left font-semibold text-gray-600">PIN No</th>
+                                          <th className="px-3 py-1.5 text-center font-semibold text-gray-600">Attendance</th>
+                                          <th className="px-3 py-1.5 text-right font-semibold text-gray-600">Electricity (₹)</th>
+                                          <th className="px-3 py-1.5 text-right font-semibold text-gray-600">Diesel / Gen (₹)</th>
+                                          <th className="px-3 py-1.5 text-right font-semibold text-gray-600">Total Share (₹)</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-gray-100">
+                                        {roomData.studentShares.map((st, sIdx) => (
+                                          <tr key={st.studentId || sIdx}>
+                                            <td className="px-3 py-1.5 font-medium text-gray-800">{st.studentName}</td>
+                                            <td className="px-3 py-1.5 text-gray-600">{st.admissionNumber}</td>
+                                            <td className="px-3 py-1.5 text-gray-600">{st.pinNumber}</td>
+                                            <td className="px-3 py-1.5 text-center font-medium text-gray-700">
+                                              {st.totalDaysInMonth > 0 ? `${st.attendanceDays}/${st.totalDaysInMonth}` : '—'}
+                                            </td>
+                                            <td className="px-3 py-1.5 text-right text-blue-700">₹{st.electricityAmount.toFixed(2)}</td>
+                                            <td className="px-3 py-1.5 text-right text-amber-700">₹{st.generatorAmount.toFixed(2)}</td>
+                                            <td className="px-3 py-1.5 text-right font-semibold text-green-700">₹{st.amount.toFixed(2)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
                                   </div>
-                                ))}
-                                {roomData.bills.length > 3 && (
-                                  <div className="text-xs text-gray-500 pt-1">
-                                    +{roomData.bills.length - 3} more
-                                  </div>
-                                )}
-                              </div>
+                                </td>
+                              </tr>
                             )}
-                          </td>
-                        </tr>
-                      ))
+                          </React.Fragment>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -2913,7 +3029,8 @@ const ElectricityBills = () => {
           <style>{`
             @media print {
               @page {
-                margin: 1cm;
+                size: A4 portrait;
+                margin: 10mm;
               }
               * {
                 -webkit-print-color-adjust: exact !important;
@@ -2931,7 +3048,7 @@ const ElectricityBills = () => {
                 top: 0;
                 width: 100%;
                 margin: 0;
-                padding: 20px;
+                padding: 0;
                 background: white;
               }
               .print-report-container * {
@@ -2943,337 +3060,310 @@ const ElectricityBills = () => {
                 margin: 0;
                 padding: 0;
                 background: white;
-                color: black;
+                color: #111827;
+                font-size: 10px;
+                line-height: 1.3;
               }
               .no-print {
                 display: none !important;
                 visibility: hidden !important;
               }
-              .print-overlay {
-                display: none !important;
-                visibility: hidden !important;
+              .print-room-block {
+                page-break-inside: avoid;
+                break-inside: avoid;
+                margin-bottom: 10px;
               }
-              .print-content {
-                display: none !important;
-                visibility: hidden !important;
+              .print-group-header {
+                page-break-after: avoid;
+                break-after: avoid;
               }
               .print-report table {
                 width: 100%;
                 border-collapse: collapse;
-                page-break-inside: auto;
-                margin: 10px 0;
+                table-layout: fixed;
               }
               .print-report th,
               .print-report td {
-                border: 1px solid #000;
-                padding: 8px;
-                text-align: left;
+                border: 1px solid #cbd5e1;
+                padding: 4px 6px;
+                font-size: 10px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
               }
               .print-report th {
-                background-color: #f3f4f6 !important;
-                font-weight: bold;
+                background-color: #f1f5f9 !important;
+                font-weight: 600;
               }
-              .print-report tr {
-                page-break-inside: avoid;
-                page-break-after: auto;
-              }
-              .print-report thead {
-                display: table-header-group;
-              }
-              .print-report tfoot {
-                display: table-footer-group;
-              }
-              .print-report tbody tr:nth-child(even) {
-                background-color: #f9fafb !important;
-              }
-            }
-            @media screen {
-              .print-overlay {
-                position: fixed;
-                top: 0;
-                left: 0;
-                right: 0;
-                bottom: 0;
-                background: rgba(0, 0, 0, 0.5);
-                z-index: 50;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                padding: 20px;
-              }
-              .print-content {
-                background: white;
-                border-radius: 8px;
-                max-width: 1200px;
-                width: 100%;
-                max-height: 90vh;
-                overflow-y: auto;
-                box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+              .print-report tfoot td {
+                background-color: #f8fafc !important;
+                font-weight: 700;
               }
             }
           `}</style>
-
-          {/* Screen view - Modal */}
-          <div className="print-overlay no-print" onClick={() => setShowPrintReport(false)}>
-            <div className="print-content" onClick={(e) => e.stopPropagation()}>
-              <div className="p-6">
-                <div className="flex justify-between items-center mb-4">
-                  <h2 className="text-xl font-bold text-gray-900">Electricity Bills Report</h2>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={handlePrint}
-                      className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
-                    >
-                      <PrinterIcon className="w-5 h-5" />
-                      Print
-                    </button>
-                    <button
-                      onClick={() => setShowPrintReport(false)}
-                      className="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors flex items-center gap-2"
-                    >
-                      <XMarkIcon className="w-5 h-5" />
-                      Close
-                    </button>
-                  </div>
-                </div>
-
-                {/* Print Report Content - Screen Preview */}
-                <div className="print-report">
-                  {/* Header */}
-                  <div className="mb-6 text-center border-b-2 border-gray-300 pb-4">
-                    <h1 className="text-2xl font-bold text-gray-900 mb-2">Electricity Bills Report</h1>
-                    <p className="text-sm text-gray-600 mb-1">Pydah Hostel Management System</p>
-                    <p className="text-sm text-gray-600">Generated on: {new Date().toLocaleDateString('en-US', {
-                      year: 'numeric',
-                      month: 'long',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit'
-                    })}</p>
-                    <p className="text-sm font-medium text-gray-700 mt-2">Filters: {getFilterSummary()}</p>
-                  </div>
-
-                  {/* Summary Statistics */}
-                  <div className="mb-6 grid grid-cols-3 gap-4">
-                    <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
-                      <p className="text-xs text-gray-600 mb-1">Total Rooms</p>
-                      <p className="text-2xl font-bold text-blue-700">{reportsData.length}</p>
-                    </div>
-                    <div className="bg-green-50 p-4 rounded-lg border border-green-200">
-                      <p className="text-xs text-gray-600 mb-1">Total Consumption</p>
-                      <p className="text-2xl font-bold text-green-700">
-                        {reportsData.reduce((sum, room) => sum + room.totalConsumption, 0).toLocaleString()} units
-                      </p>
-                    </div>
-                    <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
-                      <p className="text-xs text-gray-600 mb-1">Total Amount</p>
-                      <p className="text-2xl font-bold text-purple-700">
-                        ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', {
-                          minimumFractionDigits: 0,
-                          maximumFractionDigits: 0
-                        })}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Report Table */}
-                  <table className="min-w-full border-collapse border border-gray-300">
-                    <thead>
-                      <tr className="bg-gray-100">
-                        <th className="border border-gray-300 px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Room</th>
-                        <th className="border border-gray-300 px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Category</th>
-                        <th className="border border-gray-300 px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Gender</th>
-                        <th className="border border-gray-300 px-4 py-3 text-right text-xs font-semibold text-gray-700 uppercase">Consumption (Units)</th>
-                        <th className="border border-gray-300 px-4 py-3 text-right text-xs font-semibold text-gray-700 uppercase">Total Amount (₹)</th>
-                        <th className="border border-gray-300 px-4 py-3 text-center text-xs font-semibold text-gray-700 uppercase">Bills Count</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {reportsData.length === 0 ? (
-                        <tr>
-                          <td colSpan="6" className="border border-gray-300 px-4 py-6 text-center text-sm text-gray-500">
-                            No data available
-                          </td>
-                        </tr>
-                      ) : (
-                        reportsData.map((roomData, index) => {
-                          return (
-                            <tr key={roomData.roomNumber} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
-                              <td className="border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900">
-                                {roomData.roomNumber}
-                              </td>
-                              <td className="border border-gray-300 px-4 py-3 text-sm text-gray-700">
-                                {getCategoryLabel(roomData.category) || '-'}
-                              </td>
-                              <td className="border border-gray-300 px-4 py-3 text-sm text-gray-700">
-                                {getHostelLabel(roomData.hostel || roomData.gender) || '-'}
-                              </td>
-                              <td className="border border-gray-300 px-4 py-3 text-sm text-right text-gray-900">
-                                {roomData.totalConsumption.toLocaleString()}
-                              </td>
-                              <td className="border border-gray-300 px-4 py-3 text-sm text-right font-semibold text-green-700">
-                                ₹{roomData.totalAmount.toLocaleString('en-IN', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2
-                                })}
-                              </td>
-                              <td className="border border-gray-300 px-4 py-3 text-sm text-center text-gray-700">
-                                {roomData.totalBills}
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                    {reportsData.length > 0 && (
-                      <tfoot>
-                        <tr className="bg-gray-100 font-bold">
-                          <td colSpan="3" className="border border-gray-300 px-4 py-3 text-sm text-gray-900">
-                            TOTAL
-                          </td>
-                          <td className="border border-gray-300 px-4 py-3 text-sm text-right text-gray-900">
-                            {reportsData.reduce((sum, room) => sum + room.totalConsumption, 0).toLocaleString()}
-                          </td>
-                          <td className="border border-gray-300 px-4 py-3 text-sm text-right text-green-700">
-                            ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2
-                            })}
-                          </td>
-                          <td className="border border-gray-300 px-4 py-3 text-sm text-center text-gray-900">
-                            {reportsData.reduce((sum, room) => sum + room.totalBills, 0)}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    )}
-                  </table>
-
-                  {/* Footer */}
-                  <div className="mt-6 pt-4 border-t border-gray-300 text-xs text-gray-500 text-center">
-                    <p>This is a computer-generated report. No signature required.</p>
-                    <p className="mt-1">Page 1 of 1</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
 
           {/* Print-only container - Hidden on screen, visible when printing */}
           <div className="print-report-container" style={{ display: 'none' }}>
             <div className="print-report">
               {/* Header */}
-              <div className="mb-6 text-center border-b-2 border-gray-300 pb-4">
-                <h1 className="text-2xl font-bold text-gray-900 mb-2">Electricity Bills Report</h1>
-                <p className="text-sm text-gray-600 mb-1">Pydah Hostel Management System</p>
-                <p className="text-sm text-gray-600">Generated on: {new Date().toLocaleDateString('en-US', {
-                  year: 'numeric',
-                  month: 'long',
-                  day: 'numeric',
-                  hour: '2-digit',
-                  minute: '2-digit'
-                })}</p>
-                <p className="text-sm font-medium text-gray-700 mt-2">Filters: {getFilterSummary()}</p>
+              <div className="mb-3 text-center border-b border-gray-400 pb-2">
+                <h1 className="text-base font-bold text-gray-900 uppercase tracking-wide">
+                  Electricity &amp; Diesel Bills Report
+                </h1>
+                <p className="text-[11px] text-gray-600">
+                  Pydah Hostel Management System · Generated on{' '}
+                  {new Date().toLocaleDateString('en-IN', {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })}
+                </p>
+                <p className="text-[10px] font-medium text-gray-700 mt-0.5">
+                  Filters: {getFilterSummary()}
+                </p>
               </div>
 
-              {/* Summary Statistics */}
-              <div className="mb-6 grid grid-cols-3 gap-4">
-                <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
-                  <p className="text-xs text-gray-600 mb-1">Total Rooms</p>
-                  <p className="text-2xl font-bold text-blue-700">{reportsData.length}</p>
+              {/* Compact Summary Bar */}
+              <div className="mb-3 grid grid-cols-5 gap-2 text-center">
+                <div className="border border-gray-300 rounded px-2 py-1.5 bg-gray-50">
+                  <p className="text-[9px] uppercase text-gray-500">Rooms</p>
+                  <p className="text-xs font-bold text-gray-900">{reportsData.length}</p>
                 </div>
-                <div className="bg-green-50 p-4 rounded-lg border border-green-200">
-                  <p className="text-xs text-gray-600 mb-1">Total Consumption</p>
-                  <p className="text-2xl font-bold text-green-700">
-                    {reportsData.reduce((sum, room) => sum + room.totalConsumption, 0).toLocaleString()} units
+                <div className="border border-gray-300 rounded px-2 py-1.5 bg-gray-50">
+                  <p className="text-[9px] uppercase text-gray-500">Consumption</p>
+                  <p className="text-xs font-bold text-gray-900">
+                    {reportsData.reduce((sum, r) => sum + r.totalConsumption, 0).toLocaleString()} units
                   </p>
                 </div>
-                <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
-                  <p className="text-xs text-gray-600 mb-1">Total Amount</p>
-                  <p className="text-2xl font-bold text-purple-700">
-                    ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', {
-                      minimumFractionDigits: 0,
-                      maximumFractionDigits: 0
-                    })}
+                <div className="border border-gray-300 rounded px-2 py-1.5 bg-blue-50">
+                  <p className="text-[9px] uppercase text-blue-700">Electricity</p>
+                  <p className="text-xs font-bold text-blue-900">
+                    ₹{reportsData.reduce((sum, r) => sum + (r.totalElectricity || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+                <div className="border border-gray-300 rounded px-2 py-1.5 bg-amber-50">
+                  <p className="text-[9px] uppercase text-amber-700">Diesel / Gen</p>
+                  <p className="text-xs font-bold text-amber-900">
+                    ₹{reportsData.reduce((sum, r) => sum + (r.totalGenerator || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </p>
+                </div>
+                <div className="border border-gray-300 rounded px-2 py-1.5 bg-green-50">
+                  <p className="text-[9px] uppercase text-green-700">Grand Total</p>
+                  <p className="text-xs font-bold text-green-900">
+                    ₹{reportsData.reduce((sum, r) => sum + r.totalAmount, 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </p>
                 </div>
               </div>
 
-              {/* Report Table */}
-              <table className="min-w-full border-collapse border border-gray-300">
-                <thead>
-                  <tr className="bg-gray-100">
-                    <th className="border border-gray-300 px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Room</th>
-                    <th className="border border-gray-300 px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Category</th>
-                    <th className="border border-gray-300 px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase">Gender</th>
-                    <th className="border border-gray-300 px-4 py-3 text-right text-xs font-semibold text-gray-700 uppercase">Consumption (Units)</th>
-                    <th className="border border-gray-300 px-4 py-3 text-right text-xs font-semibold text-gray-700 uppercase">Total Amount (₹)</th>
-                    <th className="border border-gray-300 px-4 py-3 text-center text-xs font-semibold text-gray-700 uppercase">Bills Count</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {reportsData.length === 0 ? (
-                    <tr>
-                      <td colSpan="6" className="border border-gray-300 px-4 py-6 text-center text-sm text-gray-500">
-                        No data available
-                      </td>
-                    </tr>
-                  ) : (
-                    reportsData.map((roomData, index) => {
-                      return (
-                        <tr key={roomData.roomNumber} className={index % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
-                          <td className="border border-gray-300 px-4 py-3 text-sm font-medium text-gray-900">
-                            {roomData.roomNumber}
-                          </td>
-                          <td className="border border-gray-300 px-4 py-3 text-sm text-gray-700">
-                            {roomData.category}
-                          </td>
-                          <td className="border border-gray-300 px-4 py-3 text-sm text-gray-700">
-                            {roomData.gender}
-                          </td>
-                          <td className="border border-gray-300 px-4 py-3 text-sm text-right text-gray-900">
-                            {roomData.totalConsumption.toLocaleString()}
-                          </td>
-                          <td className="border border-gray-300 px-4 py-3 text-sm text-right font-semibold text-green-700">
-                            ₹{roomData.totalAmount.toLocaleString('en-IN', {
-                              minimumFractionDigits: 2,
-                              maximumFractionDigits: 2
-                            })}
-                          </td>
-                          <td className="border border-gray-300 px-4 py-3 text-sm text-center text-gray-700">
-                            {roomData.totalBills}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-                {reportsData.length > 0 && (
-                  <tfoot>
-                    <tr className="bg-gray-100 font-bold">
-                      <td colSpan="3" className="border border-gray-300 px-4 py-3 text-sm text-gray-900">
-                        TOTAL
-                      </td>
-                      <td className="border border-gray-300 px-4 py-3 text-sm text-right text-gray-900">
-                        {reportsData.reduce((sum, room) => sum + room.totalConsumption, 0).toLocaleString()}
-                      </td>
-                      <td className="border border-gray-300 px-4 py-3 text-sm text-right text-green-700">
-                        ₹{reportsData.reduce((sum, room) => sum + room.totalAmount, 0).toLocaleString('en-IN', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2
-                        })}
-                      </td>
-                      <td className="border border-gray-300 px-4 py-3 text-sm text-center text-gray-900">
-                        {reportsData.reduce((sum, room) => sum + room.totalBills, 0)}
-                      </td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
+              {/* Grouped by Hostel + Category */}
+              {reportsData.length === 0 ? (
+                <p className="text-center text-xs text-gray-500 py-6">No data available</p>
+              ) : (
+                (() => {
+                  const groups = [];
+                  const groupMap = new Map();
+                  reportsData.forEach((roomData) => {
+                    const key = `${roomData.hostelLabel}__${roomData.categoryLabel}`;
+                    if (!groupMap.has(key)) {
+                      const g = {
+                        key,
+                        hostelLabel: roomData.hostelLabel,
+                        categoryLabel: roomData.categoryLabel,
+                        rooms: []
+                      };
+                      groupMap.set(key, g);
+                      groups.push(g);
+                    }
+                    groupMap.get(key).rooms.push(roomData);
+                  });
+
+                  return groups.map((group, groupIdx) => {
+                    const isNewHostel =
+                      groupIdx > 0 && group.hostelLabel !== groups[groupIdx - 1].hostelLabel;
+                    return (
+                    <div
+                      key={group.key}
+                      className="mb-4"
+                      style={isNewHostel ? { pageBreakBefore: 'always', breakBefore: 'page' } : undefined}
+                    >
+                      {/* Centered Hostel + Category Heading */}
+                      <div
+                        className="print-group-header text-center bg-slate-200 border border-slate-400 py-1.5 px-3 rounded-sm mb-2"
+                        style={{ backgroundColor: '#e2e8f0', color: '#0f172a' }}
+                      >
+                        <h2
+                          className="text-xs font-bold uppercase tracking-wider"
+                          style={{ color: '#0f172a' }}
+                        >
+                          {group.hostelLabel} — {group.categoryLabel}
+                        </h2>
+                      </div>
+
+                      {group.rooms.map((roomData) => {
+                        const students = roomData.studentShares || [];
+                        const sumElec = students.reduce((s, st) => s + st.electricityAmount, 0);
+                        const sumGen = students.reduce((s, st) => s + st.generatorAmount, 0);
+                        const sumTot = students.reduce((s, st) => s + st.amount, 0);
+
+                        return (
+                          <div key={roomData._id || `${group.key}-${roomData.roomNumber}`} className="print-room-block">
+                            {/* Room Side Heading (Left) + Elec / Diesel / Total (Right) */}
+                            <div className="flex items-center justify-between bg-slate-100 border border-slate-300 border-b-0 px-2.5 py-1">
+                              <div className="text-[11px] font-bold text-gray-900">
+                                Room {roomData.roomNumber}
+                                <span className="ml-2 font-normal text-gray-600">
+                                  ({roomData.totalConsumption.toLocaleString()} units)
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-gray-800 space-x-3">
+                                <span>
+                                  Electricity:{' '}
+                                  <strong className="text-blue-800">
+                                    ₹{(roomData.totalElectricity || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </strong>
+                                </span>
+                                <span>
+                                  Diesel:{' '}
+                                  <strong className="text-amber-800">
+                                    ₹{(roomData.totalGenerator || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </strong>
+                                </span>
+                                <span>
+                                  Total:{' '}
+                                  <strong className="text-green-800">
+                                    ₹{roomData.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </strong>
+                                </span>
+                              </div>
+                            </div>
+
+                            {students.length > 0 ? (
+                              <table>
+                                <colgroup>
+                                  <col style={{ width: '4%' }} />
+                                  <col style={{ width: '27%' }} />
+                                  <col style={{ width: '14%' }} />
+                                  <col style={{ width: '15%' }} />
+                                  <col style={{ width: '10%' }} />
+                                  <col style={{ width: '10%' }} />
+                                  <col style={{ width: '10%' }} />
+                                  <col style={{ width: '10%' }} />
+                                </colgroup>
+                                <thead>
+                                  <tr>
+                                    <th className="text-center">#</th>
+                                    <th className="text-left">Student Name</th>
+                                    <th className="text-left">Admission No</th>
+                                    <th className="text-left">PIN No</th>
+                                    <th className="text-center">Attendance</th>
+                                    <th className="text-right">Elec (₹)</th>
+                                    <th className="text-right">Diesel (₹)</th>
+                                    <th className="text-right">Total (₹)</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {students.map((st, idx) => (
+                                    <tr key={st.studentId || idx}>
+                                      <td className="text-center text-gray-600">{idx + 1}</td>
+                                      <td className="text-left font-medium text-gray-900">{st.studentName}</td>
+                                      <td className="text-left text-gray-700">{st.admissionNumber}</td>
+                                      <td className="text-left text-gray-700">{st.pinNumber}</td>
+                                      <td className="text-center text-gray-700">
+                                        {st.totalDaysInMonth > 0 ? `${st.attendanceDays}/${st.totalDaysInMonth}` : '—'}
+                                      </td>
+                                      <td className="text-right text-blue-800">₹{st.electricityAmount.toFixed(2)}</td>
+                                      <td className="text-right text-amber-800">₹{st.generatorAmount.toFixed(2)}</td>
+                                      <td className="text-right font-semibold text-green-800">₹{st.amount.toFixed(2)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                                <tfoot>
+                                  <tr>
+                                    <td colSpan="5" className="text-right text-gray-900">
+                                      Room Total
+                                    </td>
+                                    <td className="text-right text-blue-900">₹{sumElec.toFixed(2)}</td>
+                                    <td className="text-right text-amber-900">₹{sumGen.toFixed(2)}</td>
+                                    <td className="text-right text-green-900">₹{sumTot.toFixed(2)}</td>
+                                  </tr>
+                                </tfoot>
+                              </table>
+                            ) : (
+                              <div className="border border-slate-300 px-2.5 py-1.5 text-[10px] text-gray-500 italic">
+                                No student shares recorded for the selected filters.
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    );
+                  });
+                })()
+              )}
+
+              {/* Last Page: Simple Calculation & Example */}
+              <div
+                className="mt-6 pt-3"
+                style={{ pageBreakBefore: 'always', breakBefore: 'page' }}
+              >
+                <div className="border-b-2 border-gray-800 pb-1.5 mb-3">
+                  <h2 className="text-sm font-bold text-gray-900 uppercase tracking-wide">
+                    How Bills Are Calculated
+                  </h2>
+                </div>
+
+                <div className="space-y-3 text-[10px] text-gray-800 leading-relaxed">
+                  {/* 1. Electricity */}
+                  <div className="border border-gray-300 rounded p-2.5 bg-blue-50/30">
+                    <div className="font-bold text-blue-900 mb-1">1. Electricity Share (Room-Wise)</div>
+                    <p>
+                      <strong>Room Bill</strong> = (End Units − Start Units) × Rate per Unit
+                    </p>
+                    <p className="mt-0.5">
+                      <strong>Student Share</strong> = Student Attendance Days × (Room Bill ÷ Total Room Attendance Days)
+                    </p>
+                    <div className="mt-1.5 bg-white border border-blue-200 rounded px-2.5 py-1.5 text-[9.5px]">
+                      <strong>Example:</strong> Room Bill = <strong>₹1,500</strong>. Student A attended <strong>20 days</strong>, Student B attended <strong>30 days</strong> (Total = 50 days).
+                      <br />
+                      • Student A = 20 × (1500 ÷ 50) = <strong>₹600</strong> &nbsp;|&nbsp; Student B = 30 × (1500 ÷ 50) = <strong>₹900</strong>
+                    </div>
+                  </div>
+
+                  {/* 2. Diesel */}
+                  <div className="border border-gray-300 rounded p-2.5 bg-amber-50/30">
+                    <div className="font-bold text-amber-900 mb-1">2. Diesel / Generator Share (Hostel-Wide)</div>
+                    <p>
+                      <strong>Hostel Diesel Bill</strong> = Total Diesel Consumed (Litres) × Rate per Litre
+                    </p>
+                    <p className="mt-0.5">
+                      <strong>Student Share</strong> = Student Attendance Days × (Hostel Diesel Bill ÷ Hostel Total Attendance Days)
+                    </p>
+                    <div className="mt-1.5 bg-white border border-amber-200 rounded px-2.5 py-1.5 text-[9.5px]">
+                      <strong>Example:</strong> Hostel Diesel Bill = <strong>₹5,000</strong>. Total Attendance of all students in Hostel = <strong>2,500 days</strong> (₹2/day).
+                      <br />
+                      • Student A (20 days) = 20 × ₹2 = <strong>₹40</strong> &nbsp;|&nbsp; Student B (30 days) = 30 × ₹2 = <strong>₹60</strong>
+                    </div>
+                  </div>
+
+                  {/* 3. Total & Attendance Note */}
+                  <div className="border border-gray-300 rounded p-2.5 bg-gray-50">
+                    <div className="font-bold text-gray-900 mb-1">3. Total &amp; Attendance</div>
+                    <p>
+                      <strong>Total Payable</strong> = Electricity Share + Diesel Share (minus NOC adjustment, if any).
+                    </p>
+                    <p className="text-gray-600 mt-0.5">
+                      <strong>Attendance (e.g., 23/30):</strong> Days present in Morning, Evening, or Night during the student&apos;s stay in that room.
+                    </p>
+                  </div>
+                </div>
+              </div>
 
               {/* Footer */}
-              <div className="mt-6 pt-4 border-t border-gray-300 text-xs text-gray-500 text-center">
-                <p>This is a computer-generated report. No signature required.</p>
-                <p className="mt-1">Page 1 of 1</p>
+              <div className="mt-4 pt-2 border-t border-gray-300 text-[9px] text-gray-500 text-center">
+                This is a computer-generated report. No signature required.
               </div>
             </div>
           </div>

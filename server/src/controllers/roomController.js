@@ -6,10 +6,14 @@ import User from '../models/User.js';
 import Payment from '../models/Payment.js';
 import StaffGuest from '../models/StaffGuest.js';
 import NOC from '../models/NOC.js';
+import Attendance from '../models/Attendance.js';
+import RoomOccupancyHistory from '../models/RoomOccupancyHistory.js';
 import ElectricitySettings from '../models/ElectricitySettings.js';
 import ElectricityBill from '../models/ElectricityBill.js';
 import GeneratorBill, { ensureGeneratorBillIndexes } from '../models/GeneratorBill.js';
 import { createError } from '../utils/error.js';
+import { getISTStartOfDay, getISTEndOfDay, normalizeToISTStartOfDay } from '../utils/dateUtils.js';
+import { enrichStudentsAcademics } from '../utils/studentAcademicEnricher.js';
 import {
   countStudentsInRoomForAcademicYear,
   countRoomOccupancyForDisplay,
@@ -178,6 +182,143 @@ export const getRooms = async (req, res, next) => {
       includeAllBills: true
     });
 
+    if (req.query.includeStudentSqlDetails === 'true') {
+      const studentIdSet = new Set();
+      const monthSet = new Set();
+      const roomIdSet = new Set();
+      for (const rm of roomsWithBills) {
+        if (rm._id) roomIdSet.add(String(rm._id));
+        for (const bill of rm.electricityBills || []) {
+          if (bill.month && /^\d{4}-\d{2}$/.test(bill.month)) {
+            monthSet.add(bill.month);
+          }
+          for (const sb of bill.studentBills || []) {
+            if (sb.studentId) studentIdSet.add(String(sb.studentId));
+          }
+        }
+      }
+      if (studentIdSet.size > 0) {
+        const studentIds = Array.from(studentIdSet);
+        const users = await User.find({ _id: { $in: studentIds } })
+          .select('_id name rollNumber admissionNumber sdmsRollNumber')
+          .lean();
+        const enrichedUsers = await enrichStudentsAcademics(users, {
+          skipFeesAndConcessions: true
+        });
+        const infoById = new Map(
+          enrichedUsers.map((u) => [
+            String(u._id),
+            {
+              admissionNumber: u.admissionNumber || '-',
+              pinNumber: u.pin_no || u.rollNumber || '-'
+            }
+          ])
+        );
+
+        // Batch-fetch attendance & room occupancy segments for report months
+        const attDatesByStudentMonth = new Map();
+        const segmentsByRoomStudent = new Map();
+        const daysInMonthMap = new Map();
+        const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+        const toISTDateStr = (d) => {
+          const ist = new Date(new Date(d).getTime() + IST_OFFSET_MS);
+          const y = ist.getUTCFullYear();
+          const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+          const day = String(ist.getUTCDate()).padStart(2, '0');
+          return `${y}-${m}-${day}`;
+        };
+
+        if (monthSet.size > 0) {
+          const sortedMonths = Array.from(monthSet).sort();
+          const firstMonth = sortedMonths[0];
+          const lastMonth = sortedMonths[sortedMonths.length - 1];
+          const [ly, lm] = lastMonth.split('-').map(Number);
+          const lastMonthDays = new Date(ly, lm, 0).getDate();
+          const minStart = getISTStartOfDay(`${firstMonth}-01`);
+          const maxEnd = getISTEndOfDay(`${lastMonth}-${String(lastMonthDays).padStart(2, '0')}`);
+
+          for (const mo of sortedMonths) {
+            const [y, m] = mo.split('-').map(Number);
+            daysInMonthMap.set(mo, new Date(y, m, 0).getDate());
+          }
+
+          const [attDocs, occDocs] = await Promise.all([
+            Attendance.find({
+              student: { $in: studentIds },
+              date: { $gte: minStart, $lte: maxEnd },
+              $or: [{ morning: true }, { evening: true }, { night: true }]
+            })
+              .select('student date')
+              .lean(),
+            RoomOccupancyHistory.find({
+              room: { $in: Array.from(roomIdSet) },
+              student: { $in: studentIds }
+            })
+              .select('room student allocatedFrom allocatedTo')
+              .lean()
+          ]);
+
+          for (const doc of attDocs) {
+            if (!doc.student || !doc.date) continue;
+            const dateStr = toISTDateStr(doc.date);
+            const mo = dateStr.slice(0, 7);
+            if (!monthSet.has(mo)) continue;
+            const key = `${String(doc.student)}|${mo}`;
+            if (!attDatesByStudentMonth.has(key)) attDatesByStudentMonth.set(key, new Set());
+            attDatesByStudentMonth.get(key).add(dateStr);
+          }
+
+          for (const seg of occDocs) {
+            if (!seg.room || !seg.student || !seg.allocatedFrom) continue;
+            const key = `${String(seg.room)}|${String(seg.student)}`;
+            if (!segmentsByRoomStudent.has(key)) segmentsByRoomStudent.set(key, []);
+            segmentsByRoomStudent.get(key).push({
+              startMs: normalizeToISTStartOfDay(seg.allocatedFrom).getTime(),
+              endMs: seg.allocatedTo ? normalizeToISTStartOfDay(seg.allocatedTo).getTime() : null
+            });
+          }
+        }
+
+        for (const rm of roomsWithBills) {
+          const roomIdStr = rm._id ? String(rm._id) : '';
+          for (const bill of rm.electricityBills || []) {
+            if (Array.isArray(bill.studentBills)) {
+              const billMonth = bill.month;
+              const totalDaysInMonth = daysInMonthMap.get(billMonth) || 0;
+              bill.studentBills = bill.studentBills.map((sb) => {
+                const sid = sb.studentId ? String(sb.studentId) : '';
+                const info = sid ? infoById.get(sid) : null;
+                let attendanceDays = 0;
+                if (sid && billMonth && totalDaysInMonth > 0) {
+                  const dateSet = attDatesByStudentMonth.get(`${sid}|${billMonth}`);
+                  if (dateSet && dateSet.size > 0) {
+                    const segs = roomIdStr ? segmentsByRoomStudent.get(`${roomIdStr}|${sid}`) : null;
+                    if (segs && segs.length > 0) {
+                      for (const dateStr of dateSet) {
+                        const dMs = normalizeToISTStartOfDay(dateStr).getTime();
+                        if (segs.some((s) => dMs >= s.startMs && (s.endMs === null || dMs < s.endMs))) {
+                          attendanceDays += 1;
+                        }
+                      }
+                    } else {
+                      attendanceDays = dateSet.size;
+                    }
+                  }
+                }
+                return {
+                  ...sb,
+                  admissionNumber: info?.admissionNumber || sb.admissionNumber || '-',
+                  pinNumber: info?.pinNumber || sb.studentRollNumber || '-',
+                  attendanceDays,
+                  totalDaysInMonth
+                };
+              });
+            }
+          }
+        }
+      }
+    }
+
     res.json({
       success: true,
       data: {
@@ -248,6 +389,143 @@ export const getWardenRooms = async (req, res, next) => {
       includeLastBill: includeLastBill === 'true',
       includeAllBills: true
     });
+
+    if (req.query.includeStudentSqlDetails === 'true') {
+      const studentIdSet = new Set();
+      const monthSet = new Set();
+      const roomIdSet = new Set();
+      for (const rm of roomsWithBills) {
+        if (rm._id) roomIdSet.add(String(rm._id));
+        for (const bill of rm.electricityBills || []) {
+          if (bill.month && /^\d{4}-\d{2}$/.test(bill.month)) {
+            monthSet.add(bill.month);
+          }
+          for (const sb of bill.studentBills || []) {
+            if (sb.studentId) studentIdSet.add(String(sb.studentId));
+          }
+        }
+      }
+      if (studentIdSet.size > 0) {
+        const studentIds = Array.from(studentIdSet);
+        const users = await User.find({ _id: { $in: studentIds } })
+          .select('_id name rollNumber admissionNumber sdmsRollNumber')
+          .lean();
+        const enrichedUsers = await enrichStudentsAcademics(users, {
+          skipFeesAndConcessions: true
+        });
+        const infoById = new Map(
+          enrichedUsers.map((u) => [
+            String(u._id),
+            {
+              admissionNumber: u.admissionNumber || '-',
+              pinNumber: u.pin_no || u.rollNumber || '-'
+            }
+          ])
+        );
+
+        // Batch-fetch attendance & room occupancy segments for report months
+        const attDatesByStudentMonth = new Map();
+        const segmentsByRoomStudent = new Map();
+        const daysInMonthMap = new Map();
+        const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+        const toISTDateStr = (d) => {
+          const ist = new Date(new Date(d).getTime() + IST_OFFSET_MS);
+          const y = ist.getUTCFullYear();
+          const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+          const day = String(ist.getUTCDate()).padStart(2, '0');
+          return `${y}-${m}-${day}`;
+        };
+
+        if (monthSet.size > 0) {
+          const sortedMonths = Array.from(monthSet).sort();
+          const firstMonth = sortedMonths[0];
+          const lastMonth = sortedMonths[sortedMonths.length - 1];
+          const [ly, lm] = lastMonth.split('-').map(Number);
+          const lastMonthDays = new Date(ly, lm, 0).getDate();
+          const minStart = getISTStartOfDay(`${firstMonth}-01`);
+          const maxEnd = getISTEndOfDay(`${lastMonth}-${String(lastMonthDays).padStart(2, '0')}`);
+
+          for (const mo of sortedMonths) {
+            const [y, m] = mo.split('-').map(Number);
+            daysInMonthMap.set(mo, new Date(y, m, 0).getDate());
+          }
+
+          const [attDocs, occDocs] = await Promise.all([
+            Attendance.find({
+              student: { $in: studentIds },
+              date: { $gte: minStart, $lte: maxEnd },
+              $or: [{ morning: true }, { evening: true }, { night: true }]
+            })
+              .select('student date')
+              .lean(),
+            RoomOccupancyHistory.find({
+              room: { $in: Array.from(roomIdSet) },
+              student: { $in: studentIds }
+            })
+              .select('room student allocatedFrom allocatedTo')
+              .lean()
+          ]);
+
+          for (const doc of attDocs) {
+            if (!doc.student || !doc.date) continue;
+            const dateStr = toISTDateStr(doc.date);
+            const mo = dateStr.slice(0, 7);
+            if (!monthSet.has(mo)) continue;
+            const key = `${String(doc.student)}|${mo}`;
+            if (!attDatesByStudentMonth.has(key)) attDatesByStudentMonth.set(key, new Set());
+            attDatesByStudentMonth.get(key).add(dateStr);
+          }
+
+          for (const seg of occDocs) {
+            if (!seg.room || !seg.student || !seg.allocatedFrom) continue;
+            const key = `${String(seg.room)}|${String(seg.student)}`;
+            if (!segmentsByRoomStudent.has(key)) segmentsByRoomStudent.set(key, []);
+            segmentsByRoomStudent.get(key).push({
+              startMs: normalizeToISTStartOfDay(seg.allocatedFrom).getTime(),
+              endMs: seg.allocatedTo ? normalizeToISTStartOfDay(seg.allocatedTo).getTime() : null
+            });
+          }
+        }
+
+        for (const rm of roomsWithBills) {
+          const roomIdStr = rm._id ? String(rm._id) : '';
+          for (const bill of rm.electricityBills || []) {
+            if (Array.isArray(bill.studentBills)) {
+              const billMonth = bill.month;
+              const totalDaysInMonth = daysInMonthMap.get(billMonth) || 0;
+              bill.studentBills = bill.studentBills.map((sb) => {
+                const sid = sb.studentId ? String(sb.studentId) : '';
+                const info = sid ? infoById.get(sid) : null;
+                let attendanceDays = 0;
+                if (sid && billMonth && totalDaysInMonth > 0) {
+                  const dateSet = attDatesByStudentMonth.get(`${sid}|${billMonth}`);
+                  if (dateSet && dateSet.size > 0) {
+                    const segs = roomIdStr ? segmentsByRoomStudent.get(`${roomIdStr}|${sid}`) : null;
+                    if (segs && segs.length > 0) {
+                      for (const dateStr of dateSet) {
+                        const dMs = normalizeToISTStartOfDay(dateStr).getTime();
+                        if (segs.some((s) => dMs >= s.startMs && (s.endMs === null || dMs < s.endMs))) {
+                          attendanceDays += 1;
+                        }
+                      }
+                    } else {
+                      attendanceDays = dateSet.size;
+                    }
+                  }
+                }
+                return {
+                  ...sb,
+                  admissionNumber: info?.admissionNumber || sb.admissionNumber || '-',
+                  pinNumber: info?.pinNumber || sb.studentRollNumber || '-',
+                  attendanceDays,
+                  totalDaysInMonth
+                };
+              });
+            }
+          }
+        }
+      }
+    }
 
     res.json({
       success: true,
