@@ -399,6 +399,11 @@ const LeaveManagement = () => {
                               <span>Gender: {leave.student.gender === 'Male' ? 'Male' : 'Female'}</span>
                             </div>
                           )}
+                          {leave.student?.course && (
+                            <div className="flex items-center gap-1 text-xs sm:text-sm text-gray-600">
+                              <span>Course: {leave.student.course?.name || leave.student.course}</span>
+                            </div>
+                          )}
                         </div>
 
                         {/* Date/Time Information */}
