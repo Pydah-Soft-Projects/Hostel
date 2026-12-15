@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Leave from '../models/Leave.js';
 import User from '../models/User.js';
 import Admin from '../models/Admin.js';
@@ -154,6 +155,117 @@ const getScopedStudentIdsForLeaves = async (scope, candidateStudentIds) => {
   return enriched
     .filter(s => matchesAcademicFilters(s, scope))
     .map(s => s._id);
+};
+
+const ACTOR_ROLE_LABELS = {
+  super_admin: 'Super Admin',
+  sub_admin: 'Admin',
+  warden: 'Warden',
+  principal: 'Principal',
+};
+
+const formatActorRoleLabel = (actor) => {
+  if (!actor) return '';
+  if (actor.role === 'custom') {
+    return actor.customRoleId?.name || actor.customRole || 'Admin';
+  }
+  return ACTOR_ROLE_LABELS[actor.role] || '';
+};
+
+const extractObjectIdString = (value) => {
+  if (!value) return null;
+  if (typeof value === 'object' && value._id) {
+    const str = String(value._id);
+    return /^[0-9a-fA-F]{24}$/.test(str) ? str : null;
+  }
+  const str = String(value).trim();
+  return /^[0-9a-fA-F]{24}$/.test(str) && mongoose.Types.ObjectId.isValid(str) ? str : null;
+};
+
+/**
+ * Resolve approver / verifier / decision / recommendation actor names across Admin and User collections.
+ */
+const resolveLeaveActorDetails = async (leaves) => {
+  if (!Array.isArray(leaves) || leaves.length === 0) return leaves;
+
+  const actorIds = new Set();
+  for (const item of leaves) {
+    [item.approvedBy, item.verifiedBy, item.decidedBy, item.recommendedBy].forEach((val) => {
+      const idStr = extractObjectIdString(val);
+      if (idStr) actorIds.add(idStr);
+    });
+  }
+
+  const actorMap = new Map();
+  if (actorIds.size > 0) {
+    const idList = [...actorIds];
+    const admins = await Admin.find({ _id: { $in: idList } })
+      .select('name username role customRole customRoleId')
+      .populate('customRoleId', 'name')
+      .lean();
+
+    for (const admin of admins) {
+      actorMap.set(String(admin._id), {
+        _id: admin._id,
+        name: admin.name || admin.username || 'N/A',
+        username: admin.username,
+        role: admin.role,
+        roleLabel: formatActorRoleLabel(admin)
+      });
+    }
+
+    const unresolvedIds = idList.filter(id => !actorMap.has(id));
+    if (unresolvedIds.length > 0) {
+      const users = await User.find({ _id: { $in: unresolvedIds } })
+        .select('name rollNumber role')
+        .lean();
+      for (const u of users) {
+        actorMap.set(String(u._id), {
+          _id: u._id,
+          name: u.name || u.rollNumber || 'N/A',
+          role: u.role,
+          roleLabel: ACTOR_ROLE_LABELS[u.role] || u.role || ''
+        });
+      }
+    }
+  }
+
+  const resolveField = (rawValue) => {
+    if (!rawValue) return null;
+    const idStr = extractObjectIdString(rawValue);
+    if (idStr && actorMap.has(idStr)) {
+      return actorMap.get(idStr);
+    }
+    if (typeof rawValue === 'object' && rawValue.name) {
+      return {
+        _id: rawValue._id,
+        name: rawValue.name,
+        role: rawValue.role,
+        roleLabel: ACTOR_ROLE_LABELS[rawValue.role] || ''
+      };
+    }
+    if (typeof rawValue === 'string' && !idStr && rawValue.trim()) {
+      return { name: rawValue.trim(), roleLabel: '' };
+    }
+    return null;
+  };
+
+  return leaves.map((item) => {
+    const obj = (item && typeof item.toObject === 'function') ? item.toObject() : { ...item };
+    const approvedByDetails = resolveField(obj.approvedBy);
+    const verifiedByDetails = resolveField(obj.verifiedBy);
+    const decidedByDetails = resolveField(obj.decidedBy);
+    const recommendedByDetails = resolveField(obj.recommendedBy);
+
+    return {
+      ...obj,
+      ...(approvedByDetails ? { approvedBy: approvedByDetails } : {}),
+      approvedByDetails,
+      verifiedByDetails,
+      decidedByDetails,
+      recommendedByDetails
+    };
+  });
 };
 
 const studentMatchesPrincipalScope = (enrichedStudent, normalizedAllowedCourses, principal) => {
@@ -1054,12 +1166,13 @@ export const getAllLeaveRequests = async (req, res, next) => {
         path: 'student',
         select: STUDENT_POPULATE_SELECT
       })
-      .populate('approvedBy', 'name')
       .sort({ createdAt: -1 })
       .limit(limit * 1)
-      .skip((page - 1) * limit);
+      .skip((page - 1) * limit)
+      .lean();
 
-    const leaves = await resolveStudentMetadata(leavesData);
+    const leavesWithActors = await resolveLeaveActorDetails(leavesData);
+    const leaves = await resolveStudentMetadata(leavesWithActors);
 
     console.log('Found leaves:', leaves.length);
 
@@ -2360,12 +2473,13 @@ export const getWardenLeaveRequests = async (req, res, next) => {
         path: 'student',
         select: STUDENT_POPULATE_SELECT
       })
-      .populate('approvedBy', 'name')
       .sort({ createdAt: -1 })
       .limit(limit * 1)
-      .skip((page - 1) * limit);
+      .skip((page - 1) * limit)
+      .lean();
 
-    const leaves = await resolveStudentMetadata(leavesData);
+    const leavesWithActors = await resolveLeaveActorDetails(leavesData);
+    const leaves = await resolveStudentMetadata(leavesWithActors);
 
     console.log('Found leaves:', leaves.length);
 

@@ -707,6 +707,60 @@ const LeaveManagement = () => {
                             </p>
                           )}
 
+                          {(() => {
+                            const verifier = leave.verifiedByDetails?.name ? leave.verifiedByDetails : null;
+                            const recommender = leave.recommendedByDetails?.name ? leave.recommendedByDetails : null;
+                            const actor = leave.approvedByDetails?.name
+                              ? leave.approvedByDetails
+                              : leave.decidedByDetails?.name
+                                ? leave.decidedByDetails
+                                : leave.approvedBy?.name
+                                  ? leave.approvedBy
+                                  : null;
+                            const isRejected = ['Rejected', 'Principal Rejected'].includes(leave.status);
+                            if (!verifier && !recommender && !actor) return null;
+
+                            return (
+                              <div className="mt-2 pt-2 border-t border-gray-100 space-y-1 text-xs text-gray-600">
+                                {verifier && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="font-medium text-blue-700">Verified by:</span>
+                                    <span className="font-medium text-gray-800">{verifier.name}</span>
+                                    {verifier.roleLabel && (
+                                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-50 text-blue-700">
+                                        {verifier.roleLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                {recommender && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="font-medium text-indigo-700">Recommended by:</span>
+                                    <span className="font-medium text-gray-800">{recommender.name}</span>
+                                    {recommender.roleLabel && (
+                                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700">
+                                        {recommender.roleLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                {actor && (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className={`font-medium ${isRejected ? 'text-red-700' : 'text-green-700'}`}>
+                                      {isRejected ? 'Rejected by:' : 'Approved by:'}
+                                    </span>
+                                    <span className="font-medium text-gray-800">{actor.name}</span>
+                                    {actor.roleLabel && (
+                                      <span className={`text-[11px] px-1.5 py-0.5 rounded ${isRejected ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>
+                                        {actor.roleLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
+
                           {/* Action Buttons */}
                           {leave.status === 'Pending OTP Verification' && (
                             <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 mt-3 sm:mt-4">
